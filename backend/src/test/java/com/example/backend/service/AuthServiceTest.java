@@ -37,4 +37,14 @@ class AuthServiceTest {
         assertThat(loginUser).isNotNull();
         assertThat(loginUser.getUsername()).isEqualTo("bob001");
     }
+
+    @Test
+    void register_duplicateUsername_shouldReturnExactErrorMessage() {
+        authService.register("same001", "password123");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                authService.register("same001", "password456")
+        ).isInstanceOf(IllegalArgumentException.class)
+         .hasMessage("既に登録されたユーザー名です。");
+    }
 }

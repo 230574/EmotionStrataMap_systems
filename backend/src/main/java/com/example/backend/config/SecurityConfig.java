@@ -2,6 +2,7 @@ package com.example.backend.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -27,19 +28,18 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
+                                HttpMethod.GET,
                                 "/api/hello",
                                 "/api/health",
-                                "/api/register",
-                                "/api/login",
                                 "/api/posts",
                                 "/api/posts/**",
                                 "/api/emotion-summary",
                                 "/api/time-series",
                                 "/api/representative-places",
-                                "/api/me",
-                                "/api/logout",
                                 "/error"
                         ).permitAll()
+                        .requestMatchers("/api/register", "/api/login", "/api/me", "/api/logout").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/posts").authenticated() // Require authentication for POST requests to /api/posts
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )

@@ -6,14 +6,13 @@ export default function BrandPanel() {
         <span className="strata-line strata-line-2" />
         <span className="strata-line strata-line-3" />
         <span className="strata-line strata-line-4" />
+        <span className="strata-line strata-line-5" />
       </div>
 
       <div className="brand-copy">
-        <p class="brand-kicker">Emotion Strata</p>
-        <h1>感情の地層マップ</h1>
-        <p className="brand-tagline">場所・時間・感情を重ねて、まちの空気を見える化する</p>
+        <h1>場所・時間・感情を<br />重ねて、まちの空気を見る</h1>
         <p className="brand-description">
-          あなたの感情を地図上に記録し、地域ごとの空気や変化を可視化します。
+          訪れた場所で感じた気持ちを投稿し、地図上の「地層」として<br />共有できるWebアプリケーションです。
         </p>
       </div>
     </aside>

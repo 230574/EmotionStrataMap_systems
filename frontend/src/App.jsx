@@ -3,6 +3,7 @@ import './App.css'
 import BrandPanel from './components/BrandPanel'
 import LoginScreen from './components/LoginScreen'
 import RegisterScreen from './components/RegisterScreen'
+import MapPanel from './MapPanel'
 
 function App() {
   const [screen, setScreen] = useState('login')
@@ -43,6 +44,10 @@ function App() {
 
   if (user) {
     const isAdmin = user.role === 'ADMIN'
+    if (!isAdmin) {
+      return <MapPanel />
+    }
+
     return (
       <main className="auth-page">
         <section className="auth-card success-card">

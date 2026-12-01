@@ -53,6 +53,29 @@ public class PostService {
         return postRepository.save(post);
     }
 
+    @Transactional
+    public Post createPostByEmotionId(String username,
+                                      Long emotionId,
+                                      double latitude,
+                                      double longitude,
+                                      String comment,
+                                      String locationName) {
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + username));
+        Emotion emotion = emotionRepository.findById(emotionId)
+                .orElseThrow(() -> new IllegalArgumentException("Emotion not found: " + emotionId));
+
+        Post post = new Post();
+        post.setUser(user);
+        post.setEmotion(emotion);
+        post.setLatitude(latitude);
+        post.setLongitude(longitude);
+        post.setComment(comment);
+        post.setLocationName(locationName);
+        post.setDeleted(false);
+        return postRepository.save(post);
+    }
+
     public Optional<Post> findLatest() {
         return postRepository.findVisibleOrderByPostedAtDesc().stream().findFirst();
     }

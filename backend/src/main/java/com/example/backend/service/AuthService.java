@@ -44,12 +44,13 @@ public class AuthService {
             throw new IllegalArgumentException("ニックネームは20文字以内で入力してください");
         }
         if (userRepository.findByUsername(username).isPresent()) {
-            throw new IllegalArgumentException("このユーザー名は登録済みです");
+            throw new IllegalArgumentException("既に登録されたユーザー名です。");
         }
 
         User user = new User();
         user.setUsername(username);
         user.setNickname(nickname);
+        user.setEmail(username.toLowerCase(Locale.ROOT) + "@example.local");
         user.setPasswordHash(passwordEncoder.encode(rawPassword));
         user.setRole("USER");
         user.setDeleted(false);

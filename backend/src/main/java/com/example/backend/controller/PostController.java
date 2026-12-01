@@ -50,16 +50,35 @@ public class PostController {
     }
 
     @PostMapping("/posts")
-    public ResponseEntity<Map<String, Object>> createPost(@RequestBody Map<String, Object> payload) {
+    public ResponseEntity<Map<String, Object>> createPost(@RequestBody Map<String, Object> payload,
+                                                           Authentication authentication) {
         try {
-            String username = String.valueOf(payload.getOrDefault("username", "tester"));
+            User currentUser = authService.getCurrentUser(authentication);
+            if (currentUser == null) {
+                return ResponseEntity.status(401).body(Map.of(
+                        "status", "error",
+                        "message", "ログインが必要です"
+                ));
+            }
+            String username = currentUser.getUsername();
             String emotionName = String.valueOf(payload.getOrDefault("emotion", "happy"));
             double latitude = Double.parseDouble(String.valueOf(payload.getOrDefault("lat", 0.0)));
             double longitude = Double.parseDouble(String.valueOf(payload.getOrDefault("lng", 0.0)));
             String comment = String.valueOf(payload.getOrDefault("comment", ""));
             String locationName = String.valueOf(payload.getOrDefault("locationName", "unknown"));
 
-            Post saved = postService.createPost(username, emotionName, latitude, longitude, comment, locationName);
+            Post saved;
+            Object emotionIdValue = payload.get("emotionId");
+            if (emotionIdValue != null) {
+                long emotionId = Long.parseLong(String.valueOf(emotionIdValue));
+                saved = postService.createPostByEmotionId(
+                        username, emotionId, latitude, longitude, comment, locationName
+                );
+            } else {
+                saved = postService.createPost(
+                        username, emotionName, latitude, longitude, comment, locationName
+                );
+            }
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("status", "ok");
