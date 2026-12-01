@@ -8,6 +8,7 @@ function App() {
   const [screen, setScreen] = useState('login')
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [registrationMessage, setRegistrationMessage] = useState('')
 
   useEffect(() => {
     fetch('/api/me', { credentials: 'same-origin' })
@@ -66,10 +67,16 @@ function App() {
             <LoginScreen
               onShowRegister={() => setScreen('register')}
               onLoginSuccess={loginSuccess}
+              initialMessage={registrationMessage}
+              onMessageShown={() => setRegistrationMessage('')}
             />
           ) : (
             <RegisterScreen
               onShowLogin={() => setScreen('login')}
+              onRegistrationSuccess={(message) => {
+                setRegistrationMessage(message)
+                setScreen('login')
+              }}
             />
           )}
         </div>

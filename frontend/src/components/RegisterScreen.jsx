@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 const initialForm = {
+  username: '',
   displayName: '',
   email: '',
   password: '',
@@ -8,7 +9,7 @@ const initialForm = {
   termsAgreed: false,
 }
 
-export default function RegisterScreen({ onShowLogin }) {
+export default function RegisterScreen({ onShowLogin, onRegistrationSuccess }) {
   const [form, setForm] = useState(initialForm)
   const [errors, setErrors] = useState({})
   const [message, setMessage] = useState('')
@@ -28,6 +29,10 @@ export default function RegisterScreen({ onShowLogin }) {
     event.preventDefault()
 
     const nextErrors = {}
+    if (!form.username.trim()) nextErrors.username = 'ユーザー名を入力してください'
+    else if (!/^[A-Za-z0-9]{4,20}$/.test(form.username)) {
+      nextErrors.username = 'ユーザー名は半角英数字4〜20文字で入力してください'
+    }
     if (!form.displayName.trim()) nextErrors.displayName = 'ユーザー名を入力してください'
     if (!form.email.trim()) nextErrors.email = 'メールアドレスを入力してください'
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
@@ -58,8 +63,8 @@ export default function RegisterScreen({ onShowLogin }) {
         throw new Error(data.message || 'アカウントを作成できませんでした')
       }
       setForm(initialForm)
-      setMessage('アカウントを作成しました。ログインしてください。')
-      window.setTimeout(onShowLogin, 700)
+      onRegistrationSuccess('アカウントを作成しました。ログインしてください。')
+      onShowLogin()
     } catch (error) {
       setMessage(error.message)
     } finally {
@@ -69,14 +74,35 @@ export default function RegisterScreen({ onShowLogin }) {
 
   return (
     <div className="form-content register-content">
-      <p className="form-kicker">Create account</p>
+      <div className="auth-title">
+        <div className="auth-title-lines" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </div>
+        <p>感情の地層マップ</p>
+      </div>
       <h2>新規登録</h2>
 
       <form onSubmit={submit} noValidate>
-        <label htmlFor="register-name">ユーザー名</label>
+        <label htmlFor="register-username">ユーザー名</label>
+        <input
+          id="register-username"
+          name="username"
+          type="text"
+          value={form.username}
+          onChange={update}
+          placeholder="半角英数字4〜20文字"
+          maxLength={20}
+          aria-invalid={Boolean(errors.username)}
+        />
+        {errors.username && <p className="field-error">{errors.username}</p>}
+
+        <label htmlFor="register-name">表示名</label>
         <input
           id="register-name"
           name="displayName"
+          type="text"
           value={form.displayName}
           onChange={update}
           placeholder="表示される名前"
