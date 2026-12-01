@@ -347,7 +347,7 @@ function loadStylesheet(href) {
   document.head.appendChild(link);
 }
 
-function MapPanel() {
+function MapPanel({ onLogout }) {
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const scaleIndexRef = useRef(0);
@@ -1118,7 +1118,9 @@ function MapPanel() {
         <div className="topbar-right">
           <div className="user-badge">2</div>
           <div className="user-name">山田花子</div>
-          <button type="button" className="logout-button">ログアウト</button>
+          <button type="button" className="logout-button" onClick={onLogout}>
+            ログアウト
+          </button>
         </div>
       </header>
 

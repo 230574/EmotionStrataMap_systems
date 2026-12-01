@@ -45,7 +45,7 @@ function App() {
   if (user) {
     const isAdmin = user.role === 'ADMIN'
     if (!isAdmin) {
-      return <MapPanel />
+      return <MapPanel onLogout={logout} />
     }
 
     return (
