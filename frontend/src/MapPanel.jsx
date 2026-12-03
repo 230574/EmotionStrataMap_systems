@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import './MapPanel.css';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
+console.log('Mapbox token:', MAPBOX_TOKEN ? '読み込み成功' : '読み込み失敗');
 
 const initialCenter = [139.6917, 35.6895];
 const emotionColorMap = {
@@ -627,6 +628,13 @@ function MapPanel({ onLogout }) {
 
     async function initializeMap() {
       try {
+        if (!MAPBOX_TOKEN) {
+          if (mapContainerRef.current) {
+            mapContainerRef.current.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:#eef3f7;color:#64748b;font-size:14px;">地図を表示するにはMapboxトークンが必要です。</div>';
+          }
+          return;
+        }
+
         loadStylesheet('https://api.mapbox.com/mapbox-gl-js/v3.1.2/mapbox-gl.css');
         await loadScript('https://api.mapbox.com/mapbox-gl-js/v3.1.2/mapbox-gl.js');
         await loadScript('https://cdn.jsdelivr.net/npm/@mapbox/mapbox-gl-language@1.0.0/index.js');
