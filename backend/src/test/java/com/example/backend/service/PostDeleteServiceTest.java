@@ -39,7 +39,7 @@ class PostDeleteServiceTest {
 
         Emotion emotion = new Emotion();
         emotion.setName("fear");
-        emotion.setDisplayName("怖い");
+        emotion.setDisplayName("諤悶＞");
         emotion.setIconColor("#9b59b6");
         emotion = emotionRepository.save(emotion);
 

@@ -31,4 +31,15 @@ public class TimeSeriesController {
         response.put("series", timeSeriesService.buildSeries(startHour, endHour, emotion));
         return ResponseEntity.ok(response);
     }
+
+    @GetMapping("/analysis/emotion-trend")
+    public ResponseEntity<Map<String, Object>> emotionTrend(
+            @RequestParam(required = false, defaultValue = "") String prefecture,
+            @RequestParam(required = false, defaultValue = "") String municipalityType,
+            @RequestParam(required = false) Integer year,
+            @RequestParam(required = false) Integer month) {
+
+        Map<String, Object> response = timeSeriesService.buildEmotionTrend(prefecture, municipalityType, year, month);
+        return ResponseEntity.ok(response);
+    }
 }

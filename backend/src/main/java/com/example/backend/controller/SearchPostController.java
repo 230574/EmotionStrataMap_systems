@@ -27,31 +27,21 @@ public class SearchPostController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String emotion,
             @RequestParam(required = false) String fromDate,
-            @RequestParam(required = false) String toDate,
-            @RequestParam(required = false) Double minLng,
-            @RequestParam(required = false) Double minLat,
-            @RequestParam(required = false) Double maxLng,
-            @RequestParam(required = false) Double maxLat) {
+            @RequestParam(required = false) String toDate) {
 
-        List<Map<String, Object>> posts = searchPostService.search(
-                        keyword,
-                        emotion,
-                        fromDate,
-                        toDate,
-                        minLng,
-                        minLat,
-                        maxLng,
-                        maxLat
-                ).stream()
+        List<Map<String, Object>> posts = searchPostService.search(keyword, emotion, fromDate, toDate).stream()
                 .map(post -> {
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("id", post.getId());
+                    item.put("username", post.getUser().getUsername());
                     item.put("emotion", post.getEmotion().getName());
                     item.put("locationName", post.getLocationName());
+                    item.put("municipality", post.getMunicipality());
+                    item.put("prefecture", post.getPrefecture());
                     item.put("comment", post.getComment());
                     item.put("lat", post.getLatitude());
                     item.put("lng", post.getLongitude());
-                    item.put("createdAt", post.getCreatedAt());
+                    item.put("createdAt", post.getCreatedAt().toString());
                     return item;
                 })
                 .collect(Collectors.toList());

@@ -1,242 +1,178 @@
 package com.example.backend.service;
 
 import com.example.backend.entity.Post;
-import com.example.backend.entity.RepresentativePlace;
 import com.example.backend.repository.PostRepository;
-import com.example.backend.repository.RepresentativePlaceRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 @Service
 public class SearchPostService {
 
-    private static final ZoneId TOKYO_ZONE = ZoneId.of("Asia/Tokyo");
-    private static final DateTimeFormatter SLASH_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy/MM/dd");
+    private static final ZoneId JAPAN_ZONE = ZoneId.of("Asia/Tokyo");
+    private static final Set<String> TOKYO_WARDS = Set.of(
+        "千代田区", "中央区", "港区", "新宿区", "文京区", "台東区", "墨田区", "江東区", "品川区", "目黒区",
+        "大田区", "世田谷区", "渋谷区", "中野区", "杉並区", "豊島区", "北区", "荒川区", "板橋区", "練馬区",
+        "足立区", "葛飾区", "江戸川区"
+    );
+
+    private static final Set<String> TOKYO_CITIES = Set.of(
+        "八王子市", "立川市", "武蔵野市", "三鷹市", "府中市", "調布市", "町田市", "小金井市", "小平市",
+        "日野市", "東村山市", "国分寺市", "国立市", "福生市", "狛江市", "東大和市", "清瀬市", "東久留米市",
+        "武蔵村山市", "多摩市", "稲城市", "羽村市", "あきる野市", "西東京市"
+    );
+
+    private static final Set<String> TOKYO_TOWNS = Set.of("瑞穂町", "日の出町", "奥多摩町");
+    private static final Set<String> TOKYO_VILLAGES = Set.of("檜原村");
 
     private final PostRepository postRepository;
-    private final RepresentativePlaceRepository representativePlaceRepository;
 
-    public SearchPostService(PostRepository postRepository, RepresentativePlaceRepository representativePlaceRepository) {
+    public SearchPostService(PostRepository postRepository) {
         this.postRepository = postRepository;
-        this.representativePlaceRepository = representativePlaceRepository;
     }
 
-    @Transactional(readOnly = true)
-    public List<Post> search(String keyword,
-                             String emotionName,
-                             String fromDate,
-                             String toDate,
-                             Double minLng,
-                             Double minLat,
-                             Double maxLng,
-                             Double maxLat) {
-        List<RepresentativePlace> matchedPlaces = resolveMatchedPlaces(keyword);
-        List<SearchCircle> fallbackCircles = resolveFallbackCircles(keyword);
-        boolean hasBoundingBox = hasBoundingBox(minLng, minLat, maxLng, maxLat);
+    public List<Post> search(String keyword, String emotionName, String fromDate, String toDate) {
+        String normalizedKeyword = keyword == null ? "" : keyword.trim().toLowerCase();
+        Set<String> emotionNames = parseEmotionNames(emotionName);
+        LocalDate from = parseDateOrNull(fromDate);
+        LocalDate to = parseDateOrNull(toDate);
 
         return postRepository.findByDeletedFalseOrderByCreatedAtDesc().stream()
-            .filter(post -> hasBoundingBox
-                    ? isInsideBoundingBox(post, minLng, minLat, maxLng, maxLat)
-                    : matchesKeyword(post, keyword, matchedPlaces, fallbackCircles))
-                .filter(post -> isInsideDateRange(post, fromDate, toDate))
-                .filter(post -> emotionName == null || emotionName.isBlank()
-                        || post.getEmotion() != null && post.getEmotion().getName().equalsIgnoreCase(emotionName))
+            .filter(post -> matchesKeyword(post, normalizedKeyword))
+                .filter(post -> emotionNames.isEmpty()
+                || (post.getEmotion() != null && emotionNames.contains(normalizeEmotion(post.getEmotion().getName()))))
+                .filter(post -> {
+                    LocalDate postDate = post.getCreatedAt().atZone(JAPAN_ZONE).toLocalDate();
+                    boolean fromOk = from == null || !postDate.isBefore(from);
+                    boolean toOk = to == null || !postDate.isAfter(to);
+                    return fromOk && toOk;
+                })
                 .collect(Collectors.toList());
     }
 
-    private boolean isInsideDateRange(Post post, String fromDate, String toDate) {
-        LocalDate postDate = toLocalDate(post.getCreatedAt());
-        if (postDate == null) {
-            return false;
+    private Set<String> parseEmotionNames(String emotionName) {
+        if (emotionName == null || emotionName.isBlank()) {
+            return Set.of();
         }
 
-        LocalDate from = parseDate(fromDate);
-        LocalDate to = parseDate(toDate);
-
-        if (from != null && postDate.isBefore(from)) {
-            return false;
-        }
-
-        if (to != null && postDate.isAfter(to)) {
-            return false;
-        }
-
-        return true;
+        return Arrays.stream(emotionName.split(","))
+                .map(String::trim)
+                .filter(value -> !value.isBlank())
+                .map(this::normalizeEmotion)
+                .collect(Collectors.toSet());
     }
 
-    private LocalDate toLocalDate(Instant instant) {
-        if (instant == null) {
-            return null;
+    private boolean matchesKeyword(Post post, String normalizedKeyword) {
+        if (normalizedKeyword == null || normalizedKeyword.isBlank()) {
+            return true;
         }
 
-        return instant.atZone(TOKYO_ZONE).toLocalDate();
+        String location = post.getLocationName() == null ? "" : post.getLocationName();
+        String municipality = post.getMunicipality() == null ? "" : post.getMunicipality();
+        String locationLower = location.toLowerCase(Locale.ROOT);
+        String municipalityLower = municipality.toLowerCase(Locale.ROOT);
+        String commentLower = post.getComment() == null ? "" : post.getComment().toLowerCase(Locale.ROOT);
+
+        if (locationLower.contains(normalizedKeyword)
+                || municipalityLower.contains(normalizedKeyword)
+                || commentLower.contains(normalizedKeyword)) {
+            return true;
+        }
+
+        String normalizedKeywordBase = stripMunicipalitySuffix(normalizedKeyword);
+        String normalizedLocationBase = stripMunicipalitySuffix(locationLower);
+        String normalizedMunicipalityBase = stripMunicipalitySuffix(municipalityLower);
+        if (!normalizedKeywordBase.isBlank()
+                && ((!normalizedLocationBase.isBlank()
+                    && (normalizedLocationBase.contains(normalizedKeywordBase)
+                    || normalizedKeywordBase.contains(normalizedLocationBase)))
+                || (!normalizedMunicipalityBase.isBlank()
+                    && (normalizedMunicipalityBase.contains(normalizedKeywordBase)
+                    || normalizedKeywordBase.contains(normalizedMunicipalityBase))))) {
+            return true;
+        }
+
+        // "東京都" 検索時は、区市町村だけで保存されている地点もヒットさせる。
+        if ("東京都".equals(normalizedKeyword) || "東京".equals(normalizedKeyword)) {
+            return isTokyoMunicipalityName(location) || isTokyoMunicipalityName(municipality);
+        }
+
+        return false;
     }
 
-    private LocalDate parseDate(String value) {
+    private String stripMunicipalitySuffix(String text) {
+        if (text == null) {
+            return "";
+        }
+
+        return text.trim().replaceAll("(区|市|町|村)$", "");
+    }
+
+    private String normalizeEmotion(String raw) {
+        if (raw == null) {
+            return "";
+        }
+
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        if (value.isBlank()) {
+            return "";
+        }
+
+        if (value.equals("happy") || value.equals("楽しい")) {
+            return "happy";
+        }
+        if (value.equals("joy") || value.equals("喜び")) {
+            return "joy";
+        }
+        if (value.equals("worry") || value.equals("anxiety") || value.equals("不安") || value.equals("不安・心配")) {
+            return "worry";
+        }
+        if (value.equals("fear") || value.equals("angry") || value.equals("anger") || value.equals("怒り") || value.equals("怖い・恐怖")) {
+            return "fear";
+        }
+        if (value.equals("sad") || value.equals("悲しい") || value.equals("悲しい・寂しい")) {
+            return "sad";
+        }
+
+        return value;
+    }
+
+    private boolean isTokyoMunicipalityName(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+
+        Set<String> all = new HashSet<>();
+        all.addAll(TOKYO_WARDS);
+        all.addAll(TOKYO_CITIES);
+        all.addAll(TOKYO_TOWNS);
+        all.addAll(TOKYO_VILLAGES);
+
+        for (String name : all) {
+            if (value.contains(name)) {
+                return true;
+            }
+            String base = name.replaceAll("[区市町村]$", "");
+            if (!base.isBlank() && value.contains(base)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private LocalDate parseDateOrNull(String value) {
         if (value == null || value.isBlank()) {
             return null;
         }
 
-        String trimmed = value.trim();
-        try {
-            return LocalDate.parse(trimmed);
-        } catch (DateTimeParseException ignored) {
-        }
-
-        try {
-            return LocalDate.parse(trimmed, SLASH_DATE_FORMATTER);
-        } catch (DateTimeParseException ignored) {
-            return null;
-        }
-    }
-
-    private boolean hasBoundingBox(Double minLng, Double minLat, Double maxLng, Double maxLat) {
-        return minLng != null && minLat != null && maxLng != null && maxLat != null;
-    }
-
-    private boolean isInsideBoundingBox(Post post, Double minLng, Double minLat, Double maxLng, Double maxLat) {
-        double lat = post.getLatitude();
-        double lng = post.getLongitude();
-        return lat >= minLat && lat <= maxLat && lng >= minLng && lng <= maxLng;
-    }
-
-    private List<RepresentativePlace> resolveMatchedPlaces(String keyword) {
-        if (keyword == null || keyword.isBlank()) {
-            return List.of();
-        }
-
-        return representativePlaceRepository.findByNameContainingIgnoreCase(keyword.trim());
-    }
-
-    private boolean matchesKeyword(Post post, String keyword, List<RepresentativePlace> matchedPlaces, List<SearchCircle> fallbackCircles) {
-        if (keyword == null || keyword.isBlank()) {
-            return true;
-        }
-
-        String normalizedKeyword = keyword.toLowerCase();
-        boolean textMatched = (post.getLocationName() != null && post.getLocationName().toLowerCase().contains(normalizedKeyword))
-                || (post.getComment() != null && post.getComment().toLowerCase().contains(normalizedKeyword));
-
-        if (textMatched) {
-            return true;
-        }
-
-        if (isInsideAnyRepresentativePlace(post, matchedPlaces)) {
-            return true;
-        }
-
-        return isInsideAnyFallbackCircle(post, fallbackCircles);
-    }
-
-    private List<SearchCircle> resolveFallbackCircles(String keyword) {
-        if (keyword == null || keyword.isBlank()) {
-            return List.of();
-        }
-
-        String normalized = normalizeKeyword(keyword);
-        if (normalized.contains("杉並区") || normalized.contains("杉並")) {
-            return List.of(new SearchCircle(35.6993, 139.6365, 4500));
-        }
-
-        if (isTokyoWideKeyword(normalized)) {
-            return List.of(new SearchCircle(35.6895, 139.6917, 50000));
-        }
-
-        return List.of();
-    }
-
-    private String normalizeKeyword(String keyword) {
-        return keyword.trim().toLowerCase().replace(" ", "").replace("　", "");
-    }
-
-    private boolean isTokyoWideKeyword(String normalizedKeyword) {
-        return "東京".equals(normalizedKeyword)
-                || "東京都".equals(normalizedKeyword)
-                || "tokyo".equals(normalizedKeyword);
-    }
-
-    private boolean isInsideAnyRepresentativePlace(Post post, List<RepresentativePlace> places) {
-        if (places == null || places.isEmpty()) {
-            return false;
-        }
-
-        for (RepresentativePlace place : places) {
-            if (place == null) {
-                continue;
-            }
-
-            int radiusMeters = place.getPlaceType() != null ? Math.max(place.getPlaceType().getRadiusMeters(), 1) : 100;
-            double distanceMeters = haversineMeters(
-                    post.getLatitude(),
-                    post.getLongitude(),
-                    place.getLatitude(),
-                    place.getLongitude()
-            );
-
-            if (distanceMeters <= radiusMeters) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private boolean isInsideAnyFallbackCircle(Post post, List<SearchCircle> circles) {
-        if (circles == null || circles.isEmpty()) {
-            return false;
-        }
-
-        for (SearchCircle circle : circles) {
-            if (circle == null) {
-                continue;
-            }
-
-            double distanceMeters = haversineMeters(
-                    post.getLatitude(),
-                    post.getLongitude(),
-                    circle.centerLat,
-                    circle.centerLng
-            );
-
-            if (distanceMeters <= circle.radiusMeters) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private double haversineMeters(double lat1, double lng1, double lat2, double lng2) {
-        final double earthRadiusMeters = 6371000;
-
-        double dLat = Math.toRadians(lat2 - lat1);
-        double dLng = Math.toRadians(lng2 - lng1);
-        double radLat1 = Math.toRadians(lat1);
-        double radLat2 = Math.toRadians(lat2);
-
-        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
-                + Math.cos(radLat1) * Math.cos(radLat2) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
-        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        return earthRadiusMeters * c;
-    }
-
-    private static class SearchCircle {
-        private final double centerLat;
-        private final double centerLng;
-        private final int radiusMeters;
-
-        private SearchCircle(double centerLat, double centerLng, int radiusMeters) {
-            this.centerLat = centerLat;
-            this.centerLng = centerLng;
-            this.radiusMeters = radiusMeters;
-        }
+        return LocalDate.parse(value.trim());
     }
 }

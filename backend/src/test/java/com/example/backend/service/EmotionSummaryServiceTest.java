@@ -39,13 +39,13 @@ class EmotionSummaryServiceTest {
 
         Emotion happy = new Emotion();
         happy.setName("happy");
-        happy.setDisplayName("楽しい");
+        happy.setDisplayName("讌ｽ縺励＞");
         happy.setIconColor("#2ecc71");
         happy = emotionRepository.save(happy);
 
         Emotion sad = new Emotion();
         sad.setName("sad");
-        sad.setDisplayName("悲しい");
+        sad.setDisplayName("謔ｲ縺励＞");
         sad.setIconColor("#3498db");
         sad = emotionRepository.save(sad);
 
@@ -61,8 +61,8 @@ class EmotionSummaryServiceTest {
         Post p2 = new Post();
         p2.setUser(user);
         p2.setEmotion(sad);
-        p2.setLatitude(35.001);
-        p2.setLongitude(139.001);
+        p2.setLatitude(35.1);
+        p2.setLongitude(139.1);
         p2.setComment("bad");
         p2.setLocationName("B");
         postRepository.save(p2);

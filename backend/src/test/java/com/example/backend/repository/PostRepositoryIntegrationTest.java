@@ -31,7 +31,7 @@ class PostRepositoryIntegrationTest {
 
         Emotion emotion = new Emotion();
         emotion.setName("joy");
-        emotion.setDisplayName("喜び");
+        emotion.setDisplayName("蝟懊・");
         emotion.setIconColor("#f1c40f");
         emotion = emotionRepository.save(emotion);
 
@@ -40,7 +40,7 @@ class PostRepositoryIntegrationTest {
         post.setEmotion(emotion);
         post.setLatitude(35.0);
         post.setLongitude(139.0);
-        post.setLocationName("テスト地点");
+        post.setLocationName("繝・せ繝亥慍轤ｹ");
         post.setComment("test comment");
         postRepository.save(post);
 

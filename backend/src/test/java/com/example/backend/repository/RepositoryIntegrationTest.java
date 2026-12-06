@@ -27,7 +27,7 @@ class RepositoryIntegrationTest {
 
         Emotion emotion = new Emotion();
         emotion.setName("happy");
-        emotion.setDisplayName("楽しい");
+        emotion.setDisplayName("讌ｽ縺励＞");
         emotion.setIconColor("#2ecc71");
         emotion = emotionRepository.save(emotion);
 

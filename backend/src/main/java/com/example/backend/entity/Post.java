@@ -9,33 +9,41 @@ public class Post {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "post_id")
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", referencedColumnName = "username", nullable = false)
+    @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "emotion_id", referencedColumnName = "id", nullable = false)
+    @JoinColumn(name = "emotion_id", nullable = false)
     private Emotion emotion;
 
-    @Column(name = "latitude", nullable = false)
+    @Column(nullable = false)
     private double latitude;
 
-    @Column(name = "longitude", nullable = false)
+    @Column(nullable = false)
     private double longitude;
 
-    @Column(name = "comment", length = 200)
+    @Column(length = 200)
     private String comment;
 
-    @Column(name = "place_name", length = 100)
+    @Column(length = 100)
     private String locationName;
 
-    @Column(name = "is_deleted", nullable = false)
+    @Column(length = 100)
+    private String municipality;
+
+    @Column(length = 40)
+    private String prefecture;
+
+    @Column(name = "time_period", length = 20)
+    private String timePeriod = "全時間帯";
+
+    @Column(nullable = false)
     private boolean deleted = false;
 
-    @Column(name = "posted_at", nullable = false, updatable = false)
+    @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
     public Long getId() {
@@ -92,6 +100,33 @@ public class Post {
 
     public void setLocationName(String locationName) {
         this.locationName = locationName;
+    }
+
+    public String getMunicipality() {
+        return municipality;
+    }
+
+    public void setMunicipality(String municipality) {
+        this.municipality = municipality;
+    }
+
+    public String getPrefecture() {
+        return prefecture;
+    }
+
+    public void setPrefecture(String prefecture) {
+        this.prefecture = prefecture;
+    }
+
+    public String getTimePeriod() { return timePeriod; }
+
+    public void setTimePeriod(String timePeriod) { this.timePeriod = timePeriod; }
+
+    @PrePersist
+    private void applyTimePeriodDefault() {
+        if (timePeriod == null || timePeriod.isBlank()) {
+            timePeriod = "全時間帯";
+        }
     }
 
     public boolean isDeleted() {

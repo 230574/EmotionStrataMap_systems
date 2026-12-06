@@ -32,6 +32,9 @@ public class PostController {
                     item.put("lng", post.getLongitude());
                     item.put("comment", post.getComment());
                     item.put("locationName", post.getLocationName());
+                    item.put("municipality", post.getMunicipality());
+                    item.put("prefecture", post.getPrefecture());
+                    item.put("timePeriod", post.getTimePeriod());
                     item.put("createdAt", post.getCreatedAt().toString());
                     return item;
                 })
@@ -53,22 +56,31 @@ public class PostController {
             double longitude = Double.parseDouble(String.valueOf(payload.getOrDefault("lng", 0.0)));
             String comment = String.valueOf(payload.getOrDefault("comment", ""));
             String locationName = String.valueOf(payload.getOrDefault("locationName", "unknown"));
+            String municipality = payload.get("municipality") == null ? null : String.valueOf(payload.get("municipality"));
+            String prefecture = payload.get("prefecture") == null ? null : String.valueOf(payload.get("prefecture"));
+            Object submittedTimePeriod = payload.containsKey("timePeriod")
+                    ? payload.get("timePeriod")
+                    : payload.get("time_period");
+            String timePeriod = submittedTimePeriod == null ? "全時間帯" : String.valueOf(submittedTimePeriod);
 
-            Post saved = postService.createPost(username, emotionName, latitude, longitude, comment, locationName);
+            Post saved = postService.createPost(username, emotionName, latitude, longitude, comment, locationName, municipality, prefecture, timePeriod);
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("status", "ok");
             response.put("message", "post created");
-            response.put("post", Map.of(
-                    "id", saved.getId(),
-                    "username", saved.getUser().getUsername(),
-                    "emotion", saved.getEmotion().getName(),
-                    "lat", saved.getLatitude(),
-                    "lng", saved.getLongitude(),
-                    "comment", saved.getComment(),
-                    "locationName", saved.getLocationName(),
-                    "createdAt", saved.getCreatedAt().toString()
-            ));
+            Map<String, Object> savedPost = new LinkedHashMap<>();
+            savedPost.put("id", saved.getId());
+            savedPost.put("username", saved.getUser().getUsername());
+            savedPost.put("emotion", saved.getEmotion().getName());
+            savedPost.put("lat", saved.getLatitude());
+            savedPost.put("lng", saved.getLongitude());
+            savedPost.put("comment", saved.getComment());
+            savedPost.put("locationName", saved.getLocationName());
+            savedPost.put("municipality", saved.getMunicipality() == null ? "" : saved.getMunicipality());
+            savedPost.put("prefecture", saved.getPrefecture() == null ? "" : saved.getPrefecture());
+            savedPost.put("timePeriod", saved.getTimePeriod());
+            savedPost.put("createdAt", saved.getCreatedAt().toString());
+            response.put("post", savedPost);
 
             return ResponseEntity.ok(response);
         } catch (Exception ex) {

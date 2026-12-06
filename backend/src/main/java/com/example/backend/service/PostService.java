@@ -10,10 +10,27 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Service
 public class PostService {
+
+    private static final Map<String, String> EMOTION_DISPLAY_NAME_MAP = Map.of(
+        "happy", "楽しい",
+        "joy", "喜び",
+        "worry", "不安・心配",
+        "fear", "怖い・恐怖",
+        "sad", "悲しい・寂しい"
+    );
+
+    private static final Map<String, String> EMOTION_ICON_COLOR_MAP = Map.of(
+        "happy", "#facc15",
+        "joy", "#22c55e",
+        "worry", "#a855f7",
+        "fear", "#ef4444",
+        "sad", "#3b82f6"
+    );
 
     private final UserRepository userRepository;
     private final EmotionRepository emotionRepository;
@@ -34,14 +51,37 @@ public class PostService {
                           double longitude,
                           String comment,
                           String locationName) {
-        String safeUsername = username == null || username.isBlank() ? "tester" : username.trim();
-        String normalizedEmotionName = normalizeEmotionName(emotionName);
+        return createPost(username, emotionName, latitude, longitude, comment, locationName, null);
+    }
 
-        User user = userRepository.findByUsername(safeUsername)
-            .orElseGet(() -> createDefaultUser(safeUsername));
+    @Transactional
+    public Post createPost(String username,
+                          String emotionName,
+                          double latitude,
+                          double longitude,
+                          String comment,
+                          String locationName,
+                          String municipality) {
+        return createPost(username, emotionName, latitude, longitude, comment, locationName, municipality, null);
+    }
 
-        Emotion emotion = emotionRepository.findByName(normalizedEmotionName)
-            .orElseGet(() -> createDefaultEmotion(normalizedEmotionName));
+    @Transactional
+    public Post createPost(String username,
+                          String emotionName,
+                          double latitude,
+                          double longitude,
+                          String comment,
+                          String locationName,
+                          String municipality,
+                          String prefecture) {
+        return createPost(username, emotionName, latitude, longitude, comment, locationName, municipality, prefecture, "全時間帯");
+    }
+
+    @Transactional
+    public Post createPost(String username, String emotionName, double latitude, double longitude,
+                          String comment, String locationName, String municipality, String prefecture, String timePeriod) {
+        User user = resolveUser(username);
+        Emotion emotion = resolveEmotion(emotionName);
 
         Post post = new Post();
         post.setUser(user);
@@ -50,76 +90,40 @@ public class PostService {
         post.setLongitude(longitude);
         post.setComment(comment);
         post.setLocationName(locationName);
+        post.setMunicipality(municipality);
+        post.setPrefecture(prefecture);
+        post.setTimePeriod(timePeriod == null || timePeriod.isBlank() ? "全時間帯" : timePeriod.trim());
         post.setDeleted(false);
 
         return postRepository.save(post);
     }
 
-    private User createDefaultUser(String username) {
-        User user = new User();
-        user.setUsername(username);
-        user.setPasswordHash("temporary-password");
-        user.setRole("USER");
-        user.setDeleted(false);
-        return userRepository.save(user);
+    private User resolveUser(String username) {
+        String normalizedUsername = username == null || username.trim().isEmpty() ? "tester" : username.trim();
+        return userRepository.findByUsername(normalizedUsername)
+                .orElseGet(() -> {
+                    User user = new User();
+                    user.setUsername(normalizedUsername);
+                    user.setPasswordHash("temporary");
+                    user.setRole("USER");
+                    user.setDeleted(false);
+                    return userRepository.save(user);
+                });
     }
 
-    private Emotion createDefaultEmotion(String emotionName) {
-        Emotion emotion = new Emotion();
-        emotion.setName(emotionName);
+    private Emotion resolveEmotion(String emotionName) {
+        String normalizedEmotionName = emotionName == null || emotionName.trim().isEmpty()
+                ? "happy"
+                : emotionName.trim().toLowerCase();
 
-        switch (emotionName) {
-            case "joy":
-                emotion.setDisplayName("喜び");
-                emotion.setIconColor("#22c55e");
-                break;
-            case "worry":
-                emotion.setDisplayName("不安・心配");
-                emotion.setIconColor("#a855f7");
-                break;
-            case "fear":
-                emotion.setDisplayName("怖い・恐怖");
-                emotion.setIconColor("#ef4444");
-                break;
-            case "sad":
-                emotion.setDisplayName("悲しい・寂しい");
-                emotion.setIconColor("#3b82f6");
-                break;
-            case "happy":
-            default:
-                emotion.setDisplayName("楽しい");
-                emotion.setIconColor("#facc15");
-                break;
-        }
-
-        return emotionRepository.save(emotion);
-    }
-
-    private String normalizeEmotionName(String emotionName) {
-        if (emotionName == null || emotionName.isBlank()) {
-            return "happy";
-        }
-
-        String normalized = emotionName.trim().toLowerCase();
-        switch (normalized) {
-            case "楽しい":
-                return "happy";
-            case "喜び":
-                return "joy";
-            case "不安":
-            case "不安・心配":
-                return "worry";
-            case "怖い":
-            case "恐怖":
-            case "怖い・恐怖":
-                return "fear";
-            case "悲しい":
-            case "寂しい":
-            case "悲しい・寂しい":
-                return "sad";
-            default:
-                return normalized;
-        }
+        String displayName = EMOTION_DISPLAY_NAME_MAP.getOrDefault(normalizedEmotionName, normalizedEmotionName);
+        String iconColor = EMOTION_ICON_COLOR_MAP.getOrDefault(normalizedEmotionName, "#9ca3af");
+        return emotionRepository.findByName(normalizedEmotionName)
+                .orElseGet(() -> {
+                    emotionRepository.insertIfAbsent(normalizedEmotionName, displayName, iconColor);
+                    return emotionRepository.findByName(normalizedEmotionName)
+                            .orElseThrow(() -> new IllegalStateException("Emotion could not be resolved: " + normalizedEmotionName));
+                });
     }
 
     public Optional<Post> findLatest() {

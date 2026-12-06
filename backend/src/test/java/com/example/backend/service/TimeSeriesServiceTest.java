@@ -39,7 +39,7 @@ class TimeSeriesServiceTest {
 
         Emotion happy = new Emotion();
         happy.setName("happy");
-        happy.setDisplayName("楽しい");
+        happy.setDisplayName("讌ｽ縺励＞");
         happy.setIconColor("#2ecc71");
         happy = emotionRepository.save(happy);
 

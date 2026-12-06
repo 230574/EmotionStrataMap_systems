@@ -39,7 +39,7 @@ class PostListServiceTest {
 
         Emotion emotion = new Emotion();
         emotion.setName("sad");
-        emotion.setDisplayName("悲しい");
+        emotion.setDisplayName("謔ｲ縺励＞");
         emotion.setIconColor("#3498db");
         emotion = emotionRepository.save(emotion);
 

@@ -16,7 +16,6 @@ public class SecurityConfig {
         http
             .csrf(csrf -> csrf.disable())
             .authorizeHttpRequests(auth -> auth
-                
             .requestMatchers(
                 "/api/hello",
                 "/api/health",
@@ -24,7 +23,10 @@ public class SecurityConfig {
                 "/api/login",
                 "/api/posts",
                 "/api/posts/search",
-                "/api/emotion-summary"
+                "/api/emotion-summary",
+                "/api/time-series",
+                "/api/analysis/**",
+                "/api/representative-places"
             ).permitAll()
             .anyRequest().authenticated()
 
