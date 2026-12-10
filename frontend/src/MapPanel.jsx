@@ -1970,7 +1970,7 @@ function MapPanel({ onLogout, user }) {
     setIsPosting(false);
     setPostPlaceName('');
     setSelectedPlace(null);
-    setStatus('地図をタチEEして場所を指定してください');
+    setStatus('地図をタッチして場所を指定してください');
     setStatusType('');
   };
 
@@ -2473,7 +2473,7 @@ function MapPanel({ onLogout, user }) {
                       />
                     </div>
                     <button type="button" className="map-select-button" onClick={openMapPlaceSelectionPost}>
-                      地図上をタチEEして感情を投稿する
+                      地図をタッチして場所を指定
                     </button>
                   </>
                 )}
