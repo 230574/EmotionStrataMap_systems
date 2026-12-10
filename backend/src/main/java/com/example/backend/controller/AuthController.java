@@ -1,6 +1,13 @@
 package com.example.backend.controller;
 
 import com.example.backend.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -43,12 +50,22 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<Map<String, Object>> login(@RequestBody Map<String, Object> payload) {
+    public ResponseEntity<Map<String, Object>> login(@RequestBody Map<String, Object> payload,
+            HttpServletRequest request) {
         try {
             String username = String.valueOf(payload.get("username"));
             String password = String.valueOf(payload.get("password"));
 
             var user = authService.login(username, password);
+
+            var authentication = new UsernamePasswordAuthenticationToken(
+                    user.getUsername(), null,
+                    java.util.List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole())));
+            SecurityContext context = SecurityContextHolder.createEmptyContext();
+            context.setAuthentication(authentication);
+            SecurityContextHolder.setContext(context);
+            HttpSession session = request.getSession(true);
+            session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("status", "ok");
@@ -65,5 +82,30 @@ public class AuthController {
             response.put("message", ex.getMessage());
             return ResponseEntity.badRequest().body(response);
         }
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<Map<String, Object>> me() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()
+                || "anonymousUser".equals(authentication.getPrincipal())) {
+            return ResponseEntity.status(401).body(Map.of("status", "unauthorized"));
+        }
+        return ResponseEntity.ok(Map.of("user", Map.of(
+                "username", authentication.getName(),
+                "role", authentication.getAuthorities().stream()
+                        .map(authority -> authority.getAuthority().replaceFirst("^ROLE_", ""))
+                        .findFirst().orElse("USER")
+        )));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Map<String, Object>> logout(HttpServletRequest request) {
+        SecurityContextHolder.clearContext();
+        HttpSession session = request.getSession(false);
+        if (session != null) {
+            session.invalidate();
+        }
+        return ResponseEntity.ok(Map.of("status", "ok"));
     }
 }

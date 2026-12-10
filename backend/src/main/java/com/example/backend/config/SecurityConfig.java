@@ -21,6 +21,8 @@ public class SecurityConfig {
                 "/api/health",
                 "/api/register",
                 "/api/login",
+                "/api/logout",
+                "/api/me",
                 "/api/posts",
                 "/api/posts/search",
                 "/api/emotion-summary",
