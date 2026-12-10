@@ -8,7 +8,7 @@ import com.example.backend.repository.PostRepository;
 import com.example.backend.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,13 +39,13 @@ class EmotionSummaryServiceTest {
 
         Emotion happy = new Emotion();
         happy.setName("happy");
-        happy.setDisplayName("楽しい");
+        happy.setDisplayName("讌ｽ縺励＞");
         happy.setIconColor("#2ecc71");
         happy = emotionRepository.save(happy);
 
         Emotion sad = new Emotion();
         sad.setName("sad");
-        sad.setDisplayName("悲しい");
+        sad.setDisplayName("謔ｲ縺励＞");
         sad.setIconColor("#3498db");
         sad = emotionRepository.save(sad);
 

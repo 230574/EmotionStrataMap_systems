@@ -33,11 +33,15 @@ public class SearchPostController {
                 .map(post -> {
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("id", post.getId());
+                    item.put("username", post.getUser().getUsername());
                     item.put("emotion", post.getEmotion().getName());
                     item.put("locationName", post.getLocationName());
+                    item.put("municipality", post.getMunicipality());
+                    item.put("prefecture", post.getPrefecture());
                     item.put("comment", post.getComment());
                     item.put("lat", post.getLatitude());
                     item.put("lng", post.getLongitude());
+                    item.put("createdAt", post.getCreatedAt().toString());
                     return item;
                 })
                 .collect(Collectors.toList());

@@ -1,0 +1,11 @@
+backend/BOOT-INF/
+backend/lib/
+backend/mvn-error.log
+backend/mvn-error-utf8.txt
+backend/*.log
+backend/target/
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example

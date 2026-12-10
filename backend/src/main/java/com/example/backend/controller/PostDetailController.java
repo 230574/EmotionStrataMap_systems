@@ -34,6 +34,8 @@ public class PostDetailController {
                     "emotion", post.getEmotion().getName(),
                     "comment", post.getComment(),
                     "locationName", post.getLocationName(),
+                    "municipality", post.getMunicipality() == null ? "" : post.getMunicipality(),
+                    "prefecture", post.getPrefecture() == null ? "" : post.getPrefecture(),
                     "lat", post.getLatitude(),
                     "lng", post.getLongitude(),
                     "createdAt", post.getCreatedAt().toString()

@@ -31,6 +31,15 @@ public class Post {
     @Column(length = 100)
     private String locationName;
 
+    @Column(length = 100)
+    private String municipality;
+
+    @Column(length = 40)
+    private String prefecture;
+
+    @Column(name = "time_period", length = 20)
+    private String timePeriod = "全時間帯";
+
     @Column(nullable = false)
     private boolean deleted = false;
 
@@ -91,6 +100,33 @@ public class Post {
 
     public void setLocationName(String locationName) {
         this.locationName = locationName;
+    }
+
+    public String getMunicipality() {
+        return municipality;
+    }
+
+    public void setMunicipality(String municipality) {
+        this.municipality = municipality;
+    }
+
+    public String getPrefecture() {
+        return prefecture;
+    }
+
+    public void setPrefecture(String prefecture) {
+        this.prefecture = prefecture;
+    }
+
+    public String getTimePeriod() { return timePeriod; }
+
+    public void setTimePeriod(String timePeriod) { this.timePeriod = timePeriod; }
+
+    @PrePersist
+    private void applyTimePeriodDefault() {
+        if (timePeriod == null || timePeriod.isBlank()) {
+            timePeriod = "全時間帯";
+        }
     }
 
     public boolean isDeleted() {

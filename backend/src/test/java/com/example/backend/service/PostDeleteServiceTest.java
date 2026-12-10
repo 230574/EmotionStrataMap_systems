@@ -8,7 +8,7 @@ import com.example.backend.repository.PostRepository;
 import com.example.backend.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,7 +39,7 @@ class PostDeleteServiceTest {
 
         Emotion emotion = new Emotion();
         emotion.setName("fear");
-        emotion.setDisplayName("怖い");
+        emotion.setDisplayName("諤悶＞");
         emotion.setIconColor("#9b59b6");
         emotion = emotionRepository.save(emotion);
 

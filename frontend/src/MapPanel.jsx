@@ -1,8 +1,36 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import AreaAnalysisView from './map/components/AreaAnalysisView';
+import MyPostsView from './map/components/MyPostsView';
+import SearchTabView from './map/components/SearchTabView';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
 
 const initialCenter = [139.6917, 35.6895];
+const timelineTimePeriods = ['\u5168\u6642\u9593\u5e2f', '\u671d', '\u663c', '\u5915\u65b9', '\u591c'];
+
+function getJstMonthKey(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone: 'Asia/Tokyo',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === 'year')?.value;
+  const month = parts.find((part) => part.type === 'month')?.value;
+  return year && month ? `${year}-${month}` : '';
+}
+
+function getJstHour(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return Number(new Intl.DateTimeFormat('en', {
+    timeZone: 'Asia/Tokyo',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).format(date));
+}
+
 const emotionColorMap = {
   楽しい: '#facc15',
   喜び: '#22c55e',
@@ -17,13 +45,21 @@ const emotionOptions = [
   { label: '怖い・恐怖', value: 'fear', color: emotionColorMap['怖い・恐怖'] },
   { label: '悲しい・寂しい', value: 'sad', color: emotionColorMap['悲しい・寂しい'] },
 ];
+const emotionLabelByValue = Object.fromEntries(emotionOptions.map((item) => [item.value, item.label]));
+const emotionOptionByLabel = Object.fromEntries(emotionOptions.map((item) => [item.label, item]));
 const areaEmotionOptions = [
-  { label: '安心', value: 'safe', color: '#1dc9a8' },
   { label: '楽しい', value: 'happy', color: '#f4c95d' },
+  { label: '喜び', value: 'joy', color: '#22c55e' },
   { label: '不安', value: 'worry', color: '#9f7aea' },
+  { label: '怖い・恐怖', value: 'fear', color: '#fb7185' },
   { label: '悲しい', value: 'sad', color: '#60a5fa' },
-  { label: '怒り', value: 'angry', color: '#fb7185' },
 ];
+const municipalityTypeOptions = ['市', '区', '町', '村'];
+const TOKYO_23_WARDS = new Set([
+  '十E田区', '中央区', '港区', '新宿区', '斁E区', '台東区', '墨田区', '江東区', '品川区', '目黒区',
+  '大田区', '世田谷区', '渋谷区', '中野区', '杉並区', '豊島区', '北区', '荒川区', '板橋区', '練馬区',
+  '足立区', '葛飾区', '江戸川区',
+]);
 const emotionPinAssetMap = {
   楽しい: '/images/emotions/happy_yellow.png',
   喜び: '/images/emotions/joy_green.png',
@@ -32,6 +68,26 @@ const emotionPinAssetMap = {
   '悲しい・寂しい': '/images/emotions/sad_blue.png',
   other_plusN: '/images/emotions/other_plusN.png',
   default: '/images/emotions/other_plusN.png',
+};
+
+const toJstLabel = (isoText) => {
+  if (!isoText) {
+    return '最近';
+  }
+
+  const date = new Date(isoText);
+  if (Number.isNaN(date.getTime())) {
+    return '最近';
+  }
+
+  return date.toLocaleString('ja-JP', {
+    timeZone: 'Asia/Tokyo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 };
 
 const areaRankingByEmotion = {
@@ -78,6 +134,54 @@ const districtEmotionMap = {
   D区: { 安心: 28, 楽しい: 21, 不安: 36, 悲しい: 9, 怒り: 6 },
   E区: { 安心: 22, 楽しい: 18, 不安: 42, 悲しい: 11, 怒り: 7 },
 };
+
+const regionAnalysisCatalog = {
+  東京都: {
+    level: '都',
+    children: [
+      { area: 'A市', share: 31, count: 852 },
+      { area: 'B市', share: 26, count: 801 },
+      { area: 'C市', share: 23, count: 774 },
+      { area: 'D市', share: 19, count: 632 },
+      { area: 'E市', share: 17, count: 501 },
+    ],
+  },
+  A市: {
+    level: '市',
+    children: [
+      { area: 'A区', share: 41, count: 1284 },
+      { area: 'B区', share: 37, count: 1105 },
+      { area: 'C区', share: 31, count: 994 },
+      { area: 'D区', share: 28, count: 880 },
+      { area: 'E区', share: 22, count: 517 },
+    ],
+  },
+  B市: {
+    level: '市',
+    children: [
+      { area: 'A区', share: 35, count: 1200 },
+      { area: 'B区', share: 29, count: 1015 },
+      { area: 'C区', share: 25, count: 890 },
+      { area: 'D区', share: 21, count: 710 },
+      { area: 'E区', share: 18, count: 600 },
+    ],
+  },
+  A区: { level: '区', children: [
+      { area: 'A地点', share: 42, count: 410 },
+      { area: 'B地点', share: 35, count: 380 },
+      { area: 'C地点', share: 28, count: 340 },
+      { area: 'D地点', share: 23, count: 300 },
+      { area: 'E地点', share: 19, count: 260 },
+    ] },
+  B区: { level: '区', children: [
+      { area: 'A地点', share: 38, count: 390 },
+      { area: 'B地点', share: 32, count: 360 },
+      { area: 'C地点', share: 27, count: 320 },
+      { area: 'D地点', share: 22, count: 280 },
+      { area: 'E地点', share: 18, count: 240 },
+    ] },
+};
+
 const normalizeEmotionToGroup = (label) => {
   if (label === '楽しい') return '楽しい';
   if (label === '喜び') return '喜び';
@@ -90,10 +194,10 @@ const normalizeEmotionToGroup = (label) => {
 
 const emotionCommentTemplates = {
   楽しい: ['公園の雰囲気が明るくて、気分が上がりました。', '笑い声が多くて、少し元気が出ました。'],
-  喜び: ['思い出の場所で、自然と笑顔がこぼれました。', '景色や音が心に残る、嬉しい時間でした。'],
+  喜び: ['思い出の場所で、自然と笑顔がこぼれました。', '景色が心に残る、嬉しい時間でした。'],
   不安: ['暗くなってくる時間帯が少し気になりました。', '人通りが少なくて、少し不安を感じました。'],
   怒り: ['騒音や混雑が気になって、少しイライラしました。', '周辺の様子が落ち着かず、不快に感じました。'],
-  悲しい: ['静かな空気がやや寂しさを感じさせました。', '景色が落ち着いて見えたので、少し憂いを感じました。'],
+  悲しい: ['静かな空気が少し寂しさを感じさせました。', '景色が落ち着いて見えたので、少し憂いを感じました。'],
   安心: ['周囲が落ち着いていて、安心して歩けました。', '人が多く、安心して過ごせる場所でした。'],
 };
 
@@ -187,6 +291,60 @@ function getDominantEmotionColor(centerPoint, points, radiusMeters) {
   return resolveEmotionColor(dominantLabel);
 }
 
+function getRepresentativeEmotionStats(centerPoint, points, radiusMeters) {
+  const inRange = points.filter((point) => (
+    point?.coords
+    && centerPoint?.coords
+    && haversineDistanceMeters(centerPoint.coords, point.coords) <= radiusMeters
+  ));
+  if (inRange.length === 0) return null;
+
+  const counts = {};
+  inRange.forEach((point) => {
+    const emotion = normalizeEmotionToGroup(point.emotion || '楽しい');
+    counts[emotion] = (counts[emotion] || 0) + 1;
+  });
+  const winner = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+  const count = winner[1];
+  const representativeEmotion = getDominantEmotionLabel(centerPoint, inRange, radiusMeters);
+  if (representativeEmotion === 'other_plusN') return null;
+
+  return { emotion: representativeEmotion, share: count / inRange.length };
+}
+
+function getRepresentativeEmotionOpacity(share) {
+  if (share >= 0.8) return 0.62;
+  if (share >= 0.6) return 0.48;
+  if (share >= 0.4) return 0.35;
+  return 0.32;
+}
+
+function withCircleFade(data, fade) {
+  return {
+    ...data,
+    features: data.features.map((feature) => ({
+      ...feature,
+      properties: { ...feature.properties, fade },
+    })),
+  };
+}
+
+function blendCircleData(previousData, nextData, progress) {
+  return {
+    type: 'FeatureCollection',
+    features: [
+      ...previousData.features.map((feature) => ({
+        ...feature,
+        properties: { ...feature.properties, fade: 1 - progress },
+      })),
+      ...nextData.features.map((feature) => ({
+        ...feature,
+        properties: { ...feature.properties, fade: progress },
+      })),
+    ],
+  };
+}
+
 function getEmotionAssetKey(label) {
   const normalized = normalizeEmotionToGroup(label || '楽しい');
   if (normalized === 'other_plusN') return 'other_plusN';
@@ -242,6 +400,7 @@ function clusterNearbyEmotionPoints(points, radiusMeters) {
 
   return clusters.map((cluster) => {
     const allClusterPoints = cluster.points;
+    const clusterRadiusMeters = Math.max(...allClusterPoints.map((item) => item?.radiusMeters || 0), radiusMeters);
     const uniqueEmotionLabels = [...new Set(allClusterPoints.map((item) => normalizeEmotionToGroup(item.emotion || '楽しい')))].filter(Boolean);
     const dominantEmotion = getDominantEmotionLabel(
       { coords: cluster.center, emotion: allClusterPoints[0].emotion },
@@ -254,6 +413,7 @@ function clusterNearbyEmotionPoints(points, radiusMeters) {
       coords: cluster.center,
       name: allClusterPoints[0].name,
       emotion: uniqueEmotionLabels.length > 1 && dominantEmotion === 'other_plusN' ? 'other_plusN' : dominantEmotion,
+      radiusMeters: clusterRadiusMeters,
       clusterPoints: allClusterPoints,
       comments: allClusterPoints.flatMap((item) => getCircleComments(item, item.emotion || '楽しい')),
     };
@@ -264,7 +424,7 @@ function clusterNearbyEmotionPoints(points, radiusMeters) {
 
 const scaleSteps = [
   { label: '5km', radius: 5000, zoom: 10.5 },
-  { label: '1km', radius: 1000, zoom: 12.5 },
+  { label: '1.5km', radius: 1500, zoom: 12.5 },
   { label: '100m', radius: 70, zoom: 15.5 },
   { label: '20m', radius: 20, zoom: 17.5 },
 ];
@@ -272,6 +432,14 @@ const scaleSteps = [
 function getRadiusForScaleIndex(index) {
   const safeIndex = clampIndex(index);
   return scaleSteps[safeIndex].radius;
+}
+
+function getDisplayRadiusMeters(point, scaleIndex, fallbackRadiusMeters) {
+  if (scaleIndex === 1 && point?.sourceType === 'map-label') {
+    return point?.radiusMeters || fallbackRadiusMeters;
+  }
+
+  return fallbackRadiusMeters;
 }
 
 function metersToPixelsAtZoom(meters, latitude, zoom) {
@@ -290,7 +458,7 @@ function getRadiusForZoom(zoom) {
 function normalizeGeocodeText(value = '') {
   return value
     .toLowerCase()
-    .replace(/[（）()\[\]{}]/g, '')
+    .replace(/[!！()[\]{}]/g, '')
     .replace(/[.,/\\-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -343,7 +511,7 @@ function getFeatureMatchScore(query, feature) {
   if (/駅|station/.test(normalizedQuery) && placeTypes.includes('poi')) {
     score += 25;
   }
-  if (/市|city|区|district|町|town/.test(normalizedQuery) && placeTypes.includes('place')) {
+  if (/市|区|町|村|city|district|town/.test(normalizedQuery) && placeTypes.includes('place')) {
     score += 20;
   }
 
@@ -435,6 +603,162 @@ async function geocodePlace(place, accessToken) {
   return { lng, lat, placeName: feature.place_name || feature.text || trimmedPlace };
 }
 
+function extractMunicipalityName(text) {
+  if (!text || typeof text !== 'string') {
+    return '';
+  }
+
+  const regex = /[^\s,、)]+(?:区|市|町|村)/g;
+  const matches = text.match(regex) || [];
+  const filtered = matches.filter((name) => name !== '東京都');
+  if (filtered.length === 0) {
+    return '';
+  }
+
+  // Prefer more specific area names when multiple candidates are present.
+  return filtered.sort((a, b) => b.length - a.length)[0];
+}
+
+function extractPrefectureName(text) {
+  if (!text || typeof text !== 'string') return '';
+  return text.match(/[^\s,、)]+(?:都|道|府|県)/)?.[0] || '';
+}
+
+function normalizeMunicipalityLabel(text) {
+  const raw = (text || '').trim();
+  if (!raw) {
+    return '';
+  }
+
+  const canonicalTokyoWard = [...TOKYO_23_WARDS].find((ward) => {
+    const wardBase = ward.slice(0, -1);
+    return raw.includes(ward) || raw.includes(wardBase);
+  });
+  if (canonicalTokyoWard) {
+    return canonicalTokyoWard;
+  }
+
+  const extracted = extractMunicipalityName(raw);
+  if (extracted) {
+    return extracted;
+  }
+
+  if (TOKYO_23_WARDS.has(raw)) {
+    return raw;
+  }
+
+  if (!/(区|市|町|村)$/.test(raw)) {
+    const asWard = `${raw}区`;
+    if (TOKYO_23_WARDS.has(asWard)) {
+      return asWard;
+    }
+  }
+
+  return raw;
+}
+
+function isAreaInSelectedRegion(areaName, selectedRegion) {
+  const area = (areaName || '').trim();
+  const region = (selectedRegion || '').trim();
+  if (!area || !region) {
+    return true;
+  }
+
+  if (area.includes(region)) {
+    return true;
+  }
+
+  const regionBase = region.replace(/[都道府県]/g, '');
+  const areaBase = area.replace(/[都道府県]/g, '');
+
+  if (regionBase && (areaBase.includes(regionBase) || regionBase.includes(areaBase))) {
+    return true;
+  }
+
+  if (region === '東京都') {
+    if (area.includes('東京')) {
+      return true;
+    }
+    if (TOKYO_23_WARDS.has(normalizeMunicipalityLabel(area))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function matchesMunicipalityType(areaName, municipalityType) {
+  const normalizedArea = normalizeMunicipalityLabel(areaName);
+  const type = (municipalityType || '').trim();
+  if (!type) {
+    return true;
+  }
+
+  if (/(区|市|町|村)$/.test(normalizedArea)) {
+    return normalizedArea.endsWith(type);
+  }
+
+  if (type === '区' && TOKYO_23_WARDS.has(`${normalizedArea}区`)) {
+    return true;
+  }
+
+  return false;
+}
+
+async function resolveLocationNameForPost(lng, lat, fallbackPlaceName) {
+  const fallbackMunicipality = extractMunicipalityName(fallbackPlaceName);
+  const fallbackPrefecture = extractPrefectureName(fallbackPlaceName);
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+    return { locationName: fallbackPlaceName, municipality: fallbackMunicipality, prefecture: fallbackPrefecture };
+  }
+
+  if (!MAPBOX_TOKEN) {
+    return { locationName: fallbackPlaceName, municipality: fallbackMunicipality, prefecture: fallbackPrefecture };
+  }
+
+  const response = await fetch(
+    `https://api.mapbox.com/geocoding/v5/mapbox.places/${lng},${lat}.json?country=jp&language=ja&types=district,place,locality,neighborhood,address&access_token=${MAPBOX_TOKEN}`
+  );
+
+  if (!response.ok) {
+    return { locationName: fallbackPlaceName, municipality: fallbackMunicipality, prefecture: fallbackPrefecture };
+  }
+
+  const data = await response.json();
+  const features = Array.isArray(data?.features) ? data.features : [];
+  let resolvedMunicipality = '';
+  let resolvedPrefecture = '';
+
+  for (const feature of features) {
+    const textCandidates = [
+      feature.text,
+      feature.place_name,
+      ...(Array.isArray(feature.context) ? feature.context.map((ctx) => ctx.text) : []),
+    ].filter(Boolean);
+
+    for (const candidate of textCandidates) {
+      const municipality = extractMunicipalityName(candidate);
+      if (!resolvedMunicipality && municipality) resolvedMunicipality = municipality;
+      if (!resolvedPrefecture) resolvedPrefecture = extractPrefectureName(candidate);
+    }
+  }
+
+  if (resolvedMunicipality) {
+    const isMapCoordinateLabel = /^地図上の場所\s*[（(]/.test(fallbackPlaceName || '');
+    return {
+      locationName: isMapCoordinateLabel && resolvedMunicipality ? resolvedMunicipality : fallbackPlaceName,
+      municipality: resolvedMunicipality || fallbackMunicipality,
+      prefecture: resolvedPrefecture || fallbackPrefecture,
+    };
+  }
+
+  return {
+    locationName: fallbackMunicipality || fallbackPlaceName,
+    municipality: fallbackMunicipality,
+    prefecture: fallbackPrefecture,
+  };
+}
+
 function clampIndex(index) {
   return Math.min(scaleSteps.length - 1, Math.max(0, index));
 }
@@ -477,8 +801,9 @@ function loadStylesheet(href) {
   document.head.appendChild(link);
 }
 
-function MapPanel() {
+function MapPanel({ onLogout, user }) {
   const mapContainerRef = useRef(null);
+  const mapCanvasRef = useRef(null);
   const mapRef = useRef(null);
   const scaleIndexRef = useRef(0);
   const searchInputRef = useRef(null);
@@ -490,8 +815,17 @@ function MapPanel() {
   const [statusType, setStatusType] = useState('');
   const [isPosting, setIsPosting] = useState(false);
   const [selectedEmotion, setSelectedEmotion] = useState('');
-  const [selectedAreaEmotion, setSelectedAreaEmotion] = useState('安心');
-  const [selectedRegion, setSelectedRegion] = useState('A区');
+  const [selectedTimePeriod, setSelectedTimePeriod] = useState('全時間帯');
+  const [timelineTimePeriod, setTimelineTimePeriod] = useState('全時間帯');
+  const [timelineGranularity, setTimelineGranularity] = useState('month');
+  const [timelineYear, setTimelineYear] = useState(2026);
+  const [timelineMonth, setTimelineMonth] = useState(null);
+  const [timelineHour, setTimelineHour] = useState(null);
+  const [isTimelinePlaying, setIsTimelinePlaying] = useState(false);
+  const [selectedAreaEmotion, setSelectedAreaEmotion] = useState('不安');
+  const [selectedRegion, setSelectedRegion] = useState('東京都');
+  const [selectedMunicipality, setSelectedMunicipality] = useState('区');
+  const [analysisLevel, setAnalysisLevel] = useState('都');
   const [mypostSort, setMypostSort] = useState('新しい順');
   const [regionEmotionStats, setRegionEmotionStats] = useState(districtEmotionMap);
   const [textareaText, setTextareaText] = useState('');
@@ -502,8 +836,192 @@ function MapPanel() {
   const [representativePoints, setRepresentativePoints] = useState([]);
   const [postedEmotionPoints, setPostedEmotionPoints] = useState([]);
   const [activeTab, setActiveTab] = useState('map');
+  const [mapLoadError, setMapLoadError] = useState('');
+  const [searchKeyword, setSearchKeyword] = useState('');
+  const [searchEmotionValues, setSearchEmotionValues] = useState(emotionOptions.map((item) => item.value));
+  const [searchFromDate, setSearchFromDate] = useState('');
+  const [searchToDate, setSearchToDate] = useState('');
+  const [searchSortBy, setSearchSortBy] = useState('newest');
+  const [searchResults, setSearchResults] = useState([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [analysisRankingRows, setAnalysisRankingRows] = useState([{ area: '読み込み中', share: 0, count: 0 }]);
   const mapPlaceSelectionModeRef = useRef(false);
-  const generatedDummyIdsRef = useRef([]);
+
+  const latestObservedMonthKey = useMemo(() => {
+    const observedMonthKeys = postedEmotionPoints
+      .map((point) => getJstMonthKey(point.createdAt))
+      .filter(Boolean)
+      .sort();
+    return observedMonthKeys[observedMonthKeys.length - 1] || getJstMonthKey(new Date());
+  }, [postedEmotionPoints]);
+  const [latestObservedYear, latestObservedMonth] = latestObservedMonthKey.split('-').map(Number);
+  const currentYear = new Date().getFullYear();
+  const latestTimelineYear = Math.max(2010, currentYear, latestObservedYear || currentYear);
+  const selectedTimelineYear = Math.min(latestTimelineYear, Math.max(2010, timelineYear ?? latestObservedYear ?? currentYear));
+  const selectedTimelineMonth = timelineMonth ?? Math.max(0, (latestObservedMonth || new Date().getMonth() + 1) - 1);
+  const timelineSliderValue = timelineGranularity === 'year'
+    ? selectedTimelineYear - 2010
+    : timelineGranularity === 'hour' ? (timelineHour ?? (getJstHour(new Date()) ?? 0)) : selectedTimelineMonth;
+  const timelineSliderMax = timelineGranularity === 'year'
+    ? latestTimelineYear - 2010
+    : timelineGranularity === 'hour' ? 23 : 11;
+  const timelinePeriodLabel = timelineGranularity === 'year'
+    ? `${selectedTimelineYear}\u5e74`
+    : timelineGranularity === 'hour'
+      ? `${selectedTimelineYear}\u5e74${selectedTimelineMonth + 1}\u6708${timelineHour ?? (getJstHour(new Date()) ?? 0)}\u6642`
+      : `${selectedTimelineYear}\u5e74${selectedTimelineMonth + 1}\u6708`;
+  const timelineVisiblePosts = useMemo(() => postedEmotionPoints.filter((point) => {
+    const postMonthKey = getJstMonthKey(point.createdAt);
+    const [postYear, postMonth] = postMonthKey.split('-').map(Number);
+    const matchesYear = postYear === selectedTimelineYear;
+    const matchesMonth = timelineGranularity === 'year' || postMonth === selectedTimelineMonth + 1;
+    const matchesHour = timelineGranularity !== 'hour' || getJstHour(point.createdAt) === (timelineHour ?? (getJstHour(new Date()) ?? 0));
+    const matchesPeriod = timelineTimePeriod === '全時間帯'
+      || (point.timePeriod || '全時間帯') === timelineTimePeriod;
+    return matchesYear && matchesMonth && matchesHour && matchesPeriod;
+  }), [postedEmotionPoints, selectedTimelineYear, selectedTimelineMonth, timelineGranularity, timelineHour, timelineTimePeriod]);
+  const timelineRenderKey = `${timelineGranularity}:${selectedTimelineYear}:${selectedTimelineMonth}:${timelineHour ?? ''}:${timelineTimePeriod}`;
+
+  useEffect(() => {
+    if (!isTimelinePlaying || timelineSliderMax < 1) return undefined;
+    const timerId = window.setInterval(() => {
+      if (timelineGranularity === 'year') {
+        setTimelineYear((currentYearValue) => {
+          const nextYear = (currentYearValue ?? selectedTimelineYear) + 1;
+          return nextYear > latestTimelineYear ? 2010 : nextYear;
+        });
+      } else if (timelineGranularity === 'hour') {
+        setTimelineHour((currentHourValue) => ((currentHourValue ?? (getJstHour(new Date()) ?? 0)) + 1) % 24);
+      } else {
+        setTimelineMonth((currentMonthValue) => ((currentMonthValue ?? selectedTimelineMonth) + 1) % 12);
+      }
+    }, 900);
+    return () => window.clearInterval(timerId);
+  }, [isTimelinePlaying, timelineGranularity, timelineSliderMax, latestTimelineYear, selectedTimelineYear, selectedTimelineMonth, timelineHour]);
+  const lastDynamicRepresentativeKeyRef = useRef('');
+
+  const updateDynamicRepresentativePoints = (map) => {
+    if (!map || !window.mapboxgl || !map.isStyleLoaded || !map.isStyleLoaded()) {
+      return;
+    }
+
+    const placeClassAllowList = new Set([
+      'country',
+      'state',
+      'province',
+      'region',
+      'district',
+      'settlement',
+      'settlement_subdivision',
+      'city',
+      'town',
+      'village',
+      'hamlet',
+      'locality',
+      'suburb',
+      'neighbourhood',
+      'quarter',
+    ]);
+
+    const styleLayers = map.getStyle()?.layers || [];
+    const candidateLayerIds = styleLayers
+      .filter((layer) => {
+        if (layer.type !== 'symbol') return false;
+        const layerId = layer.id.toLowerCase();
+        if (layerId.includes('poi') || layerId.includes('transit') || layerId.includes('road')) {
+          return false;
+        }
+        return (
+          layerId.includes('place') ||
+          layerId.includes('settlement') ||
+          layerId.includes('state') ||
+          layerId.includes('country') ||
+          layerId.includes('admin')
+        );
+      })
+      .map((layer) => layer.id)
+      .filter((layerId) => layerId.toLowerCase().includes('label'));
+
+    if (!candidateLayerIds.length) {
+      return;
+    }
+
+    try {
+      const features = map.queryRenderedFeatures({ layers: candidateLayerIds });
+      const dynamicPoints = features
+        .map((feature) => {
+          const featureClass = `${feature.properties?.class || feature.properties?.type || ''}`.toLowerCase();
+          const layerId = `${feature.layer?.id || ''}`.toLowerCase();
+
+          if (featureClass && !placeClassAllowList.has(featureClass)) {
+            return null;
+          }
+
+          const label = feature.properties?.name || feature.properties?.['name_en'] || '';
+          const coordinates = feature.geometry?.coordinates;
+          if (!label || !Array.isArray(coordinates)) {
+            return null;
+          }
+
+          const isSubdivisionLayer =
+            layerId.includes('subdivision') ||
+            layerId.includes('neighbourhood') ||
+            layerId.includes('locality') ||
+            layerId.includes('place-town') ||
+            layerId.includes('place-village');
+
+          const isMajorLayer =
+            layerId.includes('settlement-major') ||
+            layerId.includes('place-city') ||
+            layerId.includes('admin') ||
+            layerId.includes('state') ||
+            layerId.includes('country');
+
+          const isMajorAreaLabel =
+            !isSubdivisionLayer &&
+            (isMajorLayer ||
+              ['country', 'state', 'province', 'region', 'district', 'city'].includes(featureClass) ||
+              /(都|道|府|県|区|市|町|村)$/.test(label));
+
+          const lng = Array.isArray(coordinates[0]) ? coordinates[0][0] : coordinates[0];
+          const lat = Array.isArray(coordinates[0]) ? coordinates[0][1] : coordinates[1];
+
+          if (typeof lng !== 'number' || typeof lat !== 'number' || Number.isNaN(lng) || Number.isNaN(lat)) {
+            return null;
+          }
+
+          return {
+            id: `${label}-${feature.layer?.id || 'dynamic'}`,
+            name: label,
+            emotion: '楽しい',
+            color: '#facc15',
+            coords: [lng, lat],
+            radiusMeters: isMajorAreaLabel ? 2000 : 1000,
+            isRepresentative: true,
+            sourceType: 'map-label',
+            comments: getCircleComments({ emotion: '楽しい' }, '楽しい'),
+          };
+        })
+        .filter(Boolean)
+        .slice(0, 120);
+
+      if (dynamicPoints.length === 0) {
+        return;
+      }
+
+      const nextKey = JSON.stringify(dynamicPoints.map((point) => `${point.name}:${point.coords.join(',')}`));
+
+      if (nextKey === lastDynamicRepresentativeKeyRef.current) {
+        return;
+      }
+
+      lastDynamicRepresentativeKeyRef.current = nextKey;
+      setRepresentativePoints(dynamicPoints);
+    } catch (error) {
+      console.warn('Dynamic region label extraction failed:', error);
+    }
+  };
 
   useEffect(() => {
     let isCancelled = false;
@@ -527,48 +1045,189 @@ function MapPanel() {
           color: '#facc15',
           coords: [Number(item.lng), Number(item.lat)],
           radiusMeters: 5000,
+          isRepresentative: true,
           comments: getCircleComments({ emotion: '楽しい' }, '楽しい'),
         }));
 
         setRepresentativePoints(samplePoints);
-        setPostedEmotionPoints([]);
       } catch (error) {
         console.warn('Failed to load municipality center data:', error);
       }
     }
 
+    async function loadSavedPosts() {
+      try {
+        const response = await fetch('/api/posts');
+        if (!response.ok) {
+          return;
+        }
+
+        const data = await response.json();
+        if (isCancelled) {
+          return;
+        }
+
+        const sourcePosts = Array.isArray(data?.posts) ? data.posts : [];
+        const mapped = sourcePosts.map((post, index) => {
+          const label = emotionLabelByValue[post.emotion] || post.emotion || '楽しい';
+          const option = emotionOptionByLabel[label];
+          const timestamp = toJstLabel(post.createdAt);
+          const locationName = post.locationName || '場所未設定';
+          const normalizedArea = normalizeMunicipalityLabel(locationName);
+
+          return {
+            id: post.id || `api-post-${index}`,
+            name: locationName,
+            municipality: post.municipality || (/(区|市|町|村)$/.test(normalizedArea) ? normalizedArea : ''),
+            prefecture: post.prefecture || extractPrefectureName(locationName),
+            emotion: label,
+            createdAt: post.createdAt,
+            timePeriod: post.timePeriod || '全時間帯',
+            color: option?.color || resolveEmotionColor(label),
+            coords: [Number(post.lng), Number(post.lat)],
+            radiusMeters: 1000,
+            comments: [
+              {
+                emotion: label,
+                time: timestamp,
+                text: post.comment || `${label}な気Eでした。`,
+              },
+            ],
+          };
+        }).filter((post) => Number.isFinite(post.coords[0]) && Number.isFinite(post.coords[1]));
+
+        setPostedEmotionPoints(mapped);
+        const unresolvedAreaPoints = mapped.filter((post) => !post.municipality || !post.prefecture);
+        await Promise.all(unresolvedAreaPoints.map(async (post) => {
+          try {
+            const resolved = await resolveLocationNameForPost(post.coords[0], post.coords[1], post.name);
+            if ((!resolved.municipality && !resolved.prefecture) || isCancelled) return;
+            setPostedEmotionPoints((current) => current.map((point) =>
+              String(point.id) === String(post.id)
+                ? {
+                    ...point,
+                    municipality: point.municipality || resolved.municipality,
+                    prefecture: point.prefecture || resolved.prefecture,
+                  }
+                : point
+            ));
+          } catch (error) {
+            console.warn(`Could not determine the area for post ${post.id}:`, error);
+          }
+        }));
+      } catch (error) {
+        console.warn('Failed to load posts from backend:', error);
+      }
+    }
+
     loadMunicipalityCenters();
+    loadSavedPosts();
 
     return () => {
       isCancelled = true;
     };
   }, []);
 
+  const municipalityTypesForRegion = municipalityTypeOptions.filter((type) =>
+    postedEmotionPoints.some((post) => {
+      const area = normalizeMunicipalityLabel(post.municipality || post.name || '');
+      const regionMatches = post.prefecture === selectedRegion || isAreaInSelectedRegion(area, selectedRegion);
+      return regionMatches && area.endsWith(type);
+    })
+  );
+
+  useEffect(() => {
+    if (municipalityTypesForRegion.length === 0) {
+      if (selectedMunicipality) setSelectedMunicipality('');
+      return;
+    }
+    if (!municipalityTypesForRegion.includes(selectedMunicipality)) {
+      setSelectedMunicipality(municipalityTypesForRegion[0]);
+    }
+  }, [municipalityTypesForRegion.join(','), selectedMunicipality]);
+
+  useEffect(() => {
+    const selectedEmotionGroup = normalizeEmotionToGroup(selectedAreaEmotion);
+    if (postedEmotionPoints.length === 0) {
+      setAnalysisRankingRows([{ area: 'データなし', share: 0, count: 0 }]);
+      return;
+    }
+
+    const counts = new Map();
+    let matchedPostCount = 0;
+
+    postedEmotionPoints.forEach((post) => {
+      const postEmotionGroup = normalizeEmotionToGroup(post.emotion || '');
+      if (postEmotionGroup !== selectedEmotionGroup) {
+        return;
+      }
+
+      const area = normalizeMunicipalityLabel(post.municipality || post.name || '');
+      if (!area || area.startsWith('地図上E場所')) {
+        return;
+      }
+      const postRegionMatches = post.prefecture === selectedRegion || isAreaInSelectedRegion(area, selectedRegion);
+      if (!matchesMunicipalityType(area, selectedMunicipality) || !postRegionMatches) {
+        return;
+      }
+
+      matchedPostCount += 1;
+      counts.set(area, (counts.get(area) ?? 0) + 1);
+    });
+
+    const rows = Array.from(counts.entries())
+      .map(([area, count]) => ({
+        area,
+        count,
+        share: matchedPostCount > 0 ? Number(((count / matchedPostCount) * 100).toFixed(1)) : 0,
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+
+    setAnalysisRankingRows(rows.length > 0 ? rows : [{ area: 'データなし', share: 0, count: 0 }]);
+  }, [selectedAreaEmotion, selectedMunicipality, selectedRegion, postedEmotionPoints, municipalityTypesForRegion.join(',')]);
+
   const myPosts = [
-    { id: 1, emotion: '不安', place: 'サンプル駅前広場', comment: '夜は帰り道が少し不安になる。', date: '2026/10/12 18:40', color: '#ef4444' },
+    { id: 1, emotion: '不安', place: 'サンプル駅前', comment: '夜の帰り道が少し不安になる。', date: '2026/10/12 18:40', color: '#ef4444' },
     { id: 2, emotion: '安心', place: '川沿いの遊歩道', comment: '朝の散歩が気持ちよく、少し安心した。', date: '2026/10/11 07:55', color: '#22c55e' },
     { id: 3, emotion: '楽しい', place: '中央公園', comment: '子どもたちの笑い声が良い気分にさせる。', date: '2026/10/06 13:20', color: '#facc15' },
-    { id: 4, emotion: '感動', place: '星屑デッキ', comment: '夕景がきれいで胸が熱くなった。', date: '2026/10/30 17:45', color: '#f97316' },
+    { id: 4, emotion: '感動', place: '星屑テラス', comment: '夕景がきれいで胸が熱くなった。', date: '2026/10/30 17:45', color: '#f97316' },
     { id: 5, emotion: '悲しい', place: '旧商店街', comment: '店が閉まっていて少し寂しさを感じた。', date: '2026/09/22 15:10', color: '#3b82f6' },
   ];
 
-  const buildPlaceData = (placeName, coords = null) => ({
-    name: placeName,
-    coords,
-    photo: 'https://images.unsplash.com/photo-1493246507139-91e8fad9978e?auto=format&fit=crop&w=900&q=80',
-    emotions: [
-      { label: '楽しい', value: 18, color: '#facc15' },
-      { label: '喜び', value: 9, color: '#22c55e' },
-      { label: '不安・心配', value: 7, color: '#a78bfa' },
-      { label: '怖い・恐怖', value: 4, color: '#f87171' },
-      { label: '悲しい・寂しい', value: 6, color: '#60a5fa' },
-    ],
-    comments: [
-      { emotion: '楽しい', time: '2026/10/12 18:40', text: '街灯が多くて、少し安心できます。' },
-      { emotion: '喜び', time: '2026/10/11 17:55', text: '川沿いの景色がきれいで気分が良いです。' },
-      { emotion: '怖い・恐怖', time: '2026/10/09 17:20', text: '夜道が暗くて、少し不安です。' },
-    ],
-  });
+  const buildPlaceData = (placeName, coords = null) => {
+    const radiusMeters = getRadiusForScaleIndex(scaleIndexRef.current);
+    const nearbyPosts = coords
+      ? postedEmotionPoints.filter((post) =>
+          post?.coords && haversineDistanceMeters(coords, post.coords) <= radiusMeters
+        )
+      : [];
+    const emotions = emotionOptions.map((option) => ({
+      label: option.label,
+      color: option.color,
+      value: nearbyPosts.filter((post) => {
+        const label = emotionLabelByValue[post.emotion] || post.emotion || '';
+        return normalizeEmotionToGroup(label) === normalizeEmotionToGroup(option.label);
+      }).length,
+    }));
+    const comments = nearbyPosts
+      .flatMap((post) => (Array.isArray(post.comments) ? post.comments : []).map((comment) => ({
+      emotion: comment.emotion || emotionLabelByValue[post.emotion] || post.emotion || '感情未設定',
+        time: comment.time || '日時不E',
+        text: comment.text || '',
+      })))
+      .filter((comment) => comment.text)
+      .slice(0, 30);
+
+    return {
+      name: placeName,
+      coords,
+      postCount: nearbyPosts.length,
+      photo: 'https://images.unsplash.com/photo-1493246507139-91e8fad9978e?auto=format&fit=crop&w=900&q=80',
+      emotions,
+      comments,
+    };
+  };
 
   useEffect(() => {
     scaleIndexRef.current = scaleIndex;
@@ -584,38 +1243,135 @@ function MapPanel() {
       return;
     }
 
+    let circleClickHandler = null;
+    let circleMouseEnterHandler = null;
+    let circleMouseLeaveHandler = null;
+    let representativeCircleClickHandler = null;
+
     const refreshCircleLayer = () => {
+      if (!map.isStyleLoaded || !map.isStyleLoaded()) {
+        return;
+      }
+
+      if (map.__emotionTimelineAnimationFrame) {
+        window.cancelAnimationFrame(map.__emotionTimelineAnimationFrame);
+        delete map.__emotionTimelineAnimationFrame;
+      }
+      const previousRepresentativeData = map.__emotionCurrentRepresentativeData;
+      const previousPostedData = map.__emotionCurrentPostedData;
+      const shouldCrossfadeTimeline = map.__emotionTimelineRenderKey != null
+        && map.__emotionTimelineRenderKey !== timelineRenderKey;
+
       const currentZoom = map.getZoom();
       const centerLat = map.getCenter().lat;
       const targetRadiusMeters = getRadiusForScaleIndex(scaleIndexRef.current);
 
       if (map.__emotionPinMarkers) {
-        map.__emotionPinMarkers.forEach((marker) => marker.remove());
+        map.__emotionPinMarkers.forEach((marker) => {
+          const element = marker.getElement();
+          element.style.transition = 'opacity 350ms ease';
+          element.style.opacity = '0';
+          element.style.pointerEvents = 'none';
+        });
+        const outgoingMarkers = map.__emotionPinMarkers;
+        window.setTimeout(() => outgoingMarkers.forEach((marker) => marker.remove()), 350);
         delete map.__emotionPinMarkers;
       }
 
-      if (map.getLayer('posted-emotion-layer')) {
-        map.removeLayer('posted-emotion-layer');
+      if (circleClickHandler && map.getLayer('posted-emotion-layer')) {
+        map.off('click', 'posted-emotion-layer', circleClickHandler);
+        map.off('mouseenter', 'posted-emotion-layer', circleMouseEnterHandler);
+        map.off('mouseleave', 'posted-emotion-layer', circleMouseLeaveHandler);
+        circleClickHandler = null;
       }
-      if (map.getSource('posted-emotion-source')) {
-        map.removeSource('posted-emotion-source');
+      if (representativeCircleClickHandler && map.getLayer('representative-emotion-layer')) {
+        map.off('click', 'representative-emotion-layer', representativeCircleClickHandler);
+        representativeCircleClickHandler = null;
       }
-
       const isFiveKmScale = scaleIndexRef.current === 0;
-      const allVisiblePoints = [...representativePoints, ...postedEmotionPoints];
-      const visiblePoints = isFiveKmScale ? representativePoints : allVisiblePoints;
+      const anchorPoints = representativePoints;
+      const allVisiblePoints = [...representativePoints, ...timelineVisiblePosts];
+      const visiblePoints = isFiveKmScale ? anchorPoints : timelineVisiblePosts;
 
-      if (visiblePoints.length === 0) {
-        return;
+      const representativeCircleGeoJson = {
+        type: 'FeatureCollection',
+        features: representativePoints.map((point) => {
+        const stats = getRepresentativeEmotionStats(point, timelineVisiblePosts, targetRadiusMeters);
+        const emotion = stats?.emotion || (point.emotion === 'other_plusN' ? '楽しい' : point.emotion || '楽しい');
+        const radiusPixels = metersToPixelsAtZoom(
+          getDisplayRadiusMeters(point, scaleIndexRef.current, targetRadiusMeters),
+          centerLat,
+          currentZoom
+        );
+          return {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: point.coords },
+            properties: {
+              pointKey: String(point.id ?? point.name),
+              name: point.name,
+              emotion,
+              color: resolveEmotionColor(emotion),
+              intensity: stats ? getRepresentativeEmotionOpacity(stats.share) : 0.32,
+              fade: 1,
+              radius: Math.max(26, radiusPixels),
+            },
+          };
+        }),
+      };
+
+      const representativeSource = map.getSource('representative-emotion-source');
+      const representativeDataAtStart = shouldCrossfadeTimeline && previousRepresentativeData
+        ? blendCircleData(previousRepresentativeData, representativeCircleGeoJson, 0)
+        : withCircleFade(representativeCircleGeoJson, 1);
+      if (representativeSource) {
+        representativeSource.setData(representativeDataAtStart);
+      } else {
+        map.addSource('representative-emotion-source', {
+          type: 'geojson',
+          data: representativeDataAtStart,
+        });
       }
+      const representativeLabelLayerId = (map.getStyle()?.layers || []).find(
+        (layer) => layer.type === 'symbol' && layer.layout && layer.layout['text-field']
+      )?.id;
+      const representativeEmotionLayer = {
+        id: 'representative-emotion-layer',
+        type: 'circle',
+        source: 'representative-emotion-source',
+        paint: {
+          'circle-radius': ['get', 'radius'],
+          'circle-color': ['get', 'color'],
+          'circle-opacity': ['*', ['get', 'intensity'], ['coalesce', ['get', 'fade'], 1]],
+          'circle-stroke-color': ['get', 'color'],
+          'circle-stroke-opacity': 0.65,
+          'circle-stroke-width': 1.5,
+        },
+      };
+      if (!map.getLayer('representative-emotion-layer')) {
+        if (representativeLabelLayerId) {
+          map.addLayer(representativeEmotionLayer, representativeLabelLayerId);
+        } else {
+          map.addLayer(representativeEmotionLayer);
+        }
+      }
+      representativeCircleClickHandler = (event) => {
+        const feature = event.features?.[0];
+        if (!feature) return;
+        const coordinates = feature.geometry?.coordinates;
+        const placeName = feature.properties?.name;
+        if (!coordinates || !placeName) return;
+        setSelectedPlace(buildPlaceData(placeName, coordinates));
+      };
+      map.on('click', 'representative-emotion-layer', representativeCircleClickHandler);
 
       const shouldClusterAtOneKm = scaleIndexRef.current === 1;
       const shouldClusterAtCloseZoom = scaleIndexRef.current >= 2;
+      const shouldRenderBaselineCircles = true;
       const fiveKmDisplayPoints = isFiveKmScale
-        ? representativePoints.map((point) => ({
+        ? anchorPoints.map((point) => ({
             ...point,
             clusterPoints: allVisiblePoints.filter((candidate) => haversineDistanceMeters(point.coords, candidate.coords) <= targetRadiusMeters),
-            emotion: getDominantEmotionLabel(point, allVisiblePoints, targetRadiusMeters),
+            emotion: getDominantEmotionLabel(point, timelineVisiblePosts, targetRadiusMeters),
           }))
         : [];
       const aggregatedVisiblePoints = isFiveKmScale
@@ -626,13 +1382,21 @@ function MapPanel() {
 
       const circleGeoJson = {
         type: 'FeatureCollection',
-        features: aggregatedVisiblePoints.map((point) => {
+        features: aggregatedVisiblePoints.filter((point) => !point.isRepresentative).map((point) => {
+          const pointRadiusMeters = getDisplayRadiusMeters(point, scaleIndexRef.current, targetRadiusMeters);
           const sourcePoints = isFiveKmScale
             ? allVisiblePoints
             : (shouldClusterAtOneKm || shouldClusterAtCloseZoom) && point.clusterPoints && point.clusterPoints.length > 1
               ? point.clusterPoints
               : [point];
-          const dominantColor = getDominantEmotionColor(point, sourcePoints, targetRadiusMeters);
+          const representativeStats = point.isRepresentative
+            ? getRepresentativeEmotionStats(point, timelineVisiblePosts, targetRadiusMeters)
+            : null;
+          const dominantColor = representativeStats
+            ? resolveEmotionColor(representativeStats.emotion)
+            : point.isRepresentative
+              ? resolveEmotionColor(point.emotion === 'other_plusN' ? '楽しい' : point.emotion || '楽しい')
+              : getDominantEmotionColor(point, sourcePoints, pointRadiusMeters);
 
           return {
             type: 'Feature',
@@ -641,8 +1405,16 @@ function MapPanel() {
               coordinates: point.coords,
             },
             properties: {
+              pointKey: String(point.id ?? point.name),
               color: dominantColor,
-              radius: metersToPixelsAtZoom(targetRadiusMeters, centerLat, currentZoom),
+              ...(point.isRepresentative
+                ? { intensity: representativeStats ? getRepresentativeEmotionOpacity(representativeStats.share) : 0.42 }
+                : {}),
+              fade: 1,
+              radius: Math.max(
+                point.isRepresentative ? 26 : 6,
+                metersToPixelsAtZoom(pointRadiusMeters, centerLat, currentZoom)
+              ),
               name: point.name,
               emotion: point.emotion,
               pinIcon: emotionPinAssetMap[point.emotion] ?? emotionPinAssetMap.default,
@@ -651,34 +1423,104 @@ function MapPanel() {
         }),
       };
 
-      map.addSource('posted-emotion-source', {
-        type: 'geojson',
-        data: circleGeoJson,
-      });
+      if (shouldRenderBaselineCircles) {
+        const postedEmotionSource = map.getSource('posted-emotion-source');
+        const postedDataAtStart = shouldCrossfadeTimeline && previousPostedData
+          ? blendCircleData(previousPostedData, circleGeoJson, 0)
+          : withCircleFade(circleGeoJson, 1);
+        if (postedEmotionSource) {
+          postedEmotionSource.setData(postedDataAtStart);
+        } else {
+          map.addSource('posted-emotion-source', {
+            type: 'geojson',
+            data: postedDataAtStart,
+          });
+        }
 
-      map.addLayer({
-        id: 'posted-emotion-layer',
-        type: 'circle',
-        source: 'posted-emotion-source',
-        paint: {
-          'circle-radius': ['get', 'radius'],
-          'circle-color': ['get', 'color'],
-          'circle-opacity': 0.78,
-          'circle-stroke-color': '#ffffff',
-          'circle-stroke-width': 2,
-        },
-      });
+        const firstLabelLayerId = (map.getStyle()?.layers || []).find(
+          (layer) => layer.type === 'symbol' && layer.layout && layer.layout['text-field']
+        )?.id;
 
-      const markerPoints = isFiveKmScale ? fiveKmDisplayPoints : (shouldClusterAtOneKm || shouldClusterAtCloseZoom ? aggregatedVisiblePoints : visiblePoints);
+        const emotionCircleLayer = {
+          id: 'posted-emotion-layer',
+          type: 'circle',
+          source: 'posted-emotion-source',
+          paint: {
+            'circle-radius': ['get', 'radius'],
+            'circle-color': ['get', 'color'],
+            'circle-opacity': [
+              '*',
+              [
+                'case',
+                ['has', 'intensity'],
+                ['get', 'intensity'],
+                ['interpolate', ['linear'], ['zoom'], 8, 0.22, 11, 0.3, 14, 0.38],
+              ],
+              ['coalesce', ['get', 'fade'], 1],
+            ],
+            'circle-stroke-color': ['get', 'color'],
+            'circle-stroke-opacity': 0.9,
+            'circle-stroke-width': 2,
+          },
+        };
+
+        if (!map.getLayer('posted-emotion-layer')) {
+          if (firstLabelLayerId) {
+            map.addLayer(emotionCircleLayer, firstLabelLayerId);
+          } else {
+            map.addLayer(emotionCircleLayer);
+          }
+        }
+
+        circleClickHandler = (event) => {
+          const feature = event.features?.[0];
+          if (!feature) return;
+          const clickedPoint = aggregatedVisiblePoints.find(
+            (point) => String(point.id ?? point.name) === String(feature.properties?.pointKey)
+          );
+          const coordinates = feature.geometry?.coordinates || clickedPoint?.coords;
+          const placeName = feature.properties?.name || clickedPoint?.name;
+          if (!coordinates || !placeName) return;
+          setSelectedPlace(buildPlaceData(placeName, coordinates));
+        };
+        circleMouseEnterHandler = () => { map.getCanvas().style.cursor = 'pointer'; };
+        circleMouseLeaveHandler = () => { map.getCanvas().style.cursor = ''; };
+        map.on('click', 'posted-emotion-layer', circleClickHandler);
+        map.on('mouseenter', 'posted-emotion-layer', circleMouseEnterHandler);
+        map.on('mouseleave', 'posted-emotion-layer', circleMouseLeaveHandler);
+      }
+
+      const postMarkerPoints = (shouldClusterAtOneKm || shouldClusterAtCloseZoom ? aggregatedVisiblePoints : visiblePoints)
+        .filter((point) => !representativePoints.some((representativePoint) => (
+          haversineDistanceMeters(representativePoint.coords, point.coords) <= targetRadiusMeters
+        )));
+      const markerPoints = isFiveKmScale
+        ? fiveKmDisplayPoints
+        : [
+            ...postMarkerPoints,
+            ...representativePoints.map((point) => ({
+              ...point,
+              isRepresentative: true,
+              emotion: getRepresentativeEmotionStats(point, timelineVisiblePosts, targetRadiusMeters)?.emotion || point.emotion,
+            })),
+          ];
       const markerEls = markerPoints.map((point) => {
         const pin = document.createElement('div');
         pin.className = 'emotion-pin-marker';
         pin.style.cursor = 'pointer';
+        pin.style.opacity = '0';
+        pin.style.transition = 'opacity 350ms ease';
 
         const clusterPoints = point.clusterPoints || [point];
+        const markerRadiusMeters = getDisplayRadiusMeters(point, scaleIndexRef.current, targetRadiusMeters);
         const clusterEmotionGroups = [...new Set(clusterPoints.map((item) => normalizeEmotionToGroup(item.emotion || '楽しい')))].filter(Boolean);
         const isMixedCluster = clusterPoints.length > 1 && clusterEmotionGroups.length > 1;
-        const markerEmotion = isMixedCluster ? 'other_plusN' : getDominantEmotionLabel(point, clusterPoints, targetRadiusMeters);
+        const representativeEmotion = point.isRepresentative
+          ? getRepresentativeEmotionStats(point, timelineVisiblePosts, targetRadiusMeters)?.emotion
+          : null;
+        const markerEmotion = point.isRepresentative
+          ? representativeEmotion || (point.emotion === 'other_plusN' ? '楽しい' : point.emotion || '楽しい')
+          : isMixedCluster ? 'other_plusN' : getDominantEmotionLabel(point, clusterPoints, markerRadiusMeters);
         pin.title = `${point.name} - ${markerEmotion}`;
 
         if (markerEmotion === 'other_plusN') {
@@ -725,7 +1567,8 @@ function MapPanel() {
 
         const marker = new window.mapboxgl.Marker({
           element: pin,
-          anchor: 'center',
+          anchor: 'bottom',
+          offset: [0, markerEmotion === 'other_plusN' ? -14 : -10],
         })
           .setLngLat(point.coords)
           .addTo(map);
@@ -734,6 +1577,38 @@ function MapPanel() {
       });
 
       map.__emotionPinMarkers = markerEls;
+      map.__emotionCurrentRepresentativeData = representativeCircleGeoJson;
+      map.__emotionCurrentPostedData = circleGeoJson;
+      map.__emotionTimelineRenderKey = timelineRenderKey;
+      window.requestAnimationFrame(() => {
+        markerEls.forEach((marker) => {
+          marker.getElement().style.opacity = '1';
+        });
+      });
+
+      if (shouldCrossfadeTimeline && previousRepresentativeData && previousPostedData) {
+        const transitionStart = performance.now();
+        const transitionDuration = 350;
+        const animateTimelineChange = (now) => {
+          const progress = Math.min(1, (now - transitionStart) / transitionDuration);
+          const currentRepresentativeSource = map.getSource('representative-emotion-source');
+          const currentPostedSource = map.getSource('posted-emotion-source');
+          if (currentRepresentativeSource) {
+            currentRepresentativeSource.setData(blendCircleData(previousRepresentativeData, representativeCircleGeoJson, progress));
+          }
+          if (currentPostedSource) {
+            currentPostedSource.setData(blendCircleData(previousPostedData, circleGeoJson, progress));
+          }
+          if (progress < 1) {
+            map.__emotionTimelineAnimationFrame = window.requestAnimationFrame(animateTimelineChange);
+          } else {
+            if (currentRepresentativeSource) currentRepresentativeSource.setData(withCircleFade(representativeCircleGeoJson, 1));
+            if (currentPostedSource) currentPostedSource.setData(withCircleFade(circleGeoJson, 1));
+            delete map.__emotionTimelineAnimationFrame;
+          }
+        };
+        map.__emotionTimelineAnimationFrame = window.requestAnimationFrame(animateTimelineChange);
+      }
     };
 
     refreshCircleLayer();
@@ -741,34 +1616,70 @@ function MapPanel() {
 
     return () => {
       map.off('zoomend', refreshCircleLayer);
+      if (map.__emotionTimelineAnimationFrame) {
+        window.cancelAnimationFrame(map.__emotionTimelineAnimationFrame);
+        delete map.__emotionTimelineAnimationFrame;
+      }
+      if (circleClickHandler && map.getLayer('posted-emotion-layer')) {
+        map.off('click', 'posted-emotion-layer', circleClickHandler);
+        map.off('mouseenter', 'posted-emotion-layer', circleMouseEnterHandler);
+        map.off('mouseleave', 'posted-emotion-layer', circleMouseLeaveHandler);
+      }
       if (map.__emotionPinMarkers) {
-        map.__emotionPinMarkers.forEach((marker) => marker.remove());
+        map.__emotionPinMarkers.forEach((marker) => {
+          const element = marker.getElement();
+          element.style.transition = 'opacity 350ms ease';
+          element.style.opacity = '0';
+          element.style.pointerEvents = 'none';
+        });
+        const outgoingMarkers = map.__emotionPinMarkers;
+        window.setTimeout(() => outgoingMarkers.forEach((marker) => marker.remove()), 350);
         delete map.__emotionPinMarkers;
       }
-      if (map.getLayer('posted-emotion-layer')) {
-        map.removeLayer('posted-emotion-layer');
-      }
-      if (map.getSource('posted-emotion-source')) {
-        map.removeSource('posted-emotion-source');
+      if (representativeCircleClickHandler && map.getLayer('representative-emotion-layer')) {
+        map.off('click', 'representative-emotion-layer', representativeCircleClickHandler);
       }
     };
-  }, [postedEmotionPoints, representativePoints]);
+  }, [timelineVisiblePosts, representativePoints]);
 
   useEffect(() => {
     let isMounted = true;
 
     async function initializeMap() {
       try {
+        setMapLoadError('');
         loadStylesheet('https://api.mapbox.com/mapbox-gl-js/v3.1.2/mapbox-gl.css');
         await loadScript('https://api.mapbox.com/mapbox-gl-js/v3.1.2/mapbox-gl.js');
         await loadScript('https://cdn.jsdelivr.net/npm/@mapbox/mapbox-gl-language@1.0.0/index.js');
 
-        if (!isMounted || !mapContainerRef.current || !window.mapboxgl) return;
+        console.log('Mapbox diagnostic:', {
+          isMounted,
+          hasMapContainer: !!mapCanvasRef.current,
+          hasMapboxgl: !!window.mapboxgl,
+          hasToken: !!MAPBOX_TOKEN,
+          tokenLength: MAPBOX_TOKEN?.length ?? 0,
+        });
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (mapRef.current) {
+          return;
+        }
+
+        if (!mapCanvasRef.current || !window.mapboxgl) {
+          throw new Error('Mapbox GL を読み込めませんでした。ネットワークまたはトークン設定を確認してください。');
+        }
+
+        if (!MAPBOX_TOKEN) {
+          throw new Error('Mapbox access token が未設定です。frontend/.env に VITE_MAPBOX_TOKEN を設定してください。');
+        }
 
         window.mapboxgl.accessToken = MAPBOX_TOKEN;
 
         const map = new window.mapboxgl.Map({
-          container: mapContainerRef.current,
+          container: mapCanvasRef.current,
           style: 'mapbox://styles/mapbox/streets-v12',
           center: initialCenter,
           zoom: scaleSteps[0].zoom,
@@ -782,6 +1693,25 @@ function MapPanel() {
         map.scrollZoom.disable();
         map.doubleClickZoom.disable();
         mapRef.current = map;
+
+        requestAnimationFrame(() => {
+          map.resize();
+        });
+
+        map.on('load', () => {
+          map.resize();
+          updateDynamicRepresentativePoints(map);
+        });
+
+        map.on('style.load', () => {
+          updateDynamicRepresentativePoints(map);
+        });
+
+        map.on('idle', () => {
+          if (map.isStyleLoaded && map.isStyleLoaded()) {
+            updateDynamicRepresentativePoints(map);
+          }
+        });
 
         if (window.MapboxLanguage) {
           map.addControl(new window.MapboxLanguage({ defaultLanguage: 'ja' }));
@@ -804,10 +1734,26 @@ function MapPanel() {
           }
 
           const { lng, lat } = event.lngLat;
-          const placeName = `地図上の場所 (${lng.toFixed(3)}, ${lat.toFixed(3)})`;
+          const labelCandidates = map.queryRenderedFeatures(event.point)
+            .filter((feature) => {
+              const layerId = `${feature.layer?.id || ''}`.toLowerCase();
+              const featureClass = `${feature.properties?.class || feature.properties?.type || ''}`.toLowerCase();
+              if (!layerId.includes('label')) return false;
+              if (layerId.includes('poi') || layerId.includes('road') || layerId.includes('transit')) return false;
+              if (!(layerId.includes('place') || layerId.includes('settlement') || layerId.includes('admin') || layerId.includes('state'))) {
+                return false;
+              }
+              if (featureClass && ['road', 'street', 'rail', 'poi'].includes(featureClass)) return false;
+              return true;
+            })
+            .map((feature) => feature.properties?.name || feature.properties?.['name_ja'] || feature.properties?.['name_en'])
+            .filter(Boolean);
+
+          const placeName = labelCandidates[0] || `地図上E場所 (${lng.toFixed(3)}, ${lat.toFixed(3)})`;
           setSelectedPlace(buildPlaceData(placeName, [lng, lat]));
           setPostPlaceName('');
           setHidePlaceInputForSelection(true);
+          mapPlaceSelectionModeRef.current = false;
           setIsMapPlaceSelectionMode(false);
           setIsPosting(true);
         });
@@ -822,7 +1768,7 @@ function MapPanel() {
             return;
           }
 
-          const pointName = feature.properties?.name || '感情の円';
+          const pointName = feature.properties?.name || '感情の投稿';
           const emotionName = feature.properties?.emotion || '楽しい';
           const pointCandidates = [...representativePoints, ...postedEmotionPoints];
           const matchedPoint = pointCandidates.find((point) => {
@@ -891,6 +1837,10 @@ function MapPanel() {
         setZoomLevel(0, 0);
       } catch (error) {
         console.error('Mapbox initialization failed:', error);
+        console.error('Mapbox error details:', error?.message, error?.stack);
+        if (isMounted) {
+          setMapLoadError(error?.message || '地図の初期化に失敗しました。');
+        }
       }
     }
 
@@ -925,14 +1875,14 @@ function MapPanel() {
     const place = searchText.trim();
 
     if (!place) {
-      setStatus('場所を入力してください');
+      setStatus('場所をE力してください');
       setStatusType('error');
       setSearchSuggestions([]);
       return;
     }
 
     try {
-      setStatus('場所を検索しています...');
+      setStatus('場所を検索してぁEぁE..');
       setStatusType('');
 
       const result = await findPlaceCoordinatesByMapboxSearch(place);
@@ -1015,21 +1965,142 @@ function MapPanel() {
 
   const openMapPlaceSelectionPost = () => {
     setHidePlaceInputForSelection(true);
+    mapPlaceSelectionModeRef.current = true;
     setIsMapPlaceSelectionMode(true);
     setIsPosting(false);
     setPostPlaceName('');
     setSelectedPlace(null);
-    setStatus('地図をタップして場所を指定してください');
+    setStatus('地図をタチEEして場所を指定してください');
     setStatusType('');
   };
 
   const closePostModal = () => {
+    mapPlaceSelectionModeRef.current = false;
     setIsPosting(false);
     setIsMapPlaceSelectionMode(false);
     setHidePlaceInputForSelection(false);
     setPostPlaceName('');
     setStatus('');
     setStatusType('');
+  };
+
+  const sortSearchResults = (items, sortBy) => {
+    const copied = [...items];
+
+    if (sortBy === 'oldest') {
+      return copied.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    }
+
+    if (sortBy === 'emotion') {
+      return copied.sort((a, b) => (a.emotion || '').localeCompare(b.emotion || '', 'ja'));
+    }
+
+    return copied.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  };
+
+  const handleToggleSearchEmotion = (value) => {
+    setSearchEmotionValues((current) => (
+      current.includes(value)
+        ? current.filter((item) => item !== value)
+        : [...current, value]
+    ));
+  };
+
+  const handleSearchSortChange = (nextSort) => {
+    setSearchSortBy(nextSort);
+    setSearchResults((current) => sortSearchResults(current, nextSort));
+  };
+
+  const handleClearSearchConditions = () => {
+    setSearchKeyword('');
+    setSearchEmotionValues(emotionOptions.map((item) => item.value));
+    setSearchFromDate('');
+    setSearchToDate('');
+    setSearchSortBy('newest');
+    setSearchError('');
+    setSearchResults([]);
+  };
+
+  const handleRunSearch = async () => {
+    if (searchFromDate && searchToDate && searchFromDate > searchToDate) {
+      setSearchError('投稿期間の開始日は終了日以前にしてください。');
+      return;
+    }
+
+    if (searchEmotionValues.length === 0) {
+      setSearchError('感情カテゴリを1つ以上選択してください。');
+      return;
+    }
+
+    const params = new URLSearchParams();
+    if (searchKeyword.trim()) {
+      params.set('keyword', searchKeyword.trim());
+    }
+    params.set('emotion', searchEmotionValues.join(','));
+    if (searchFromDate) {
+      params.set('fromDate', searchFromDate);
+    }
+    if (searchToDate) {
+      params.set('toDate', searchToDate);
+    }
+
+    setIsSearching(true);
+    setSearchError('');
+
+    try {
+      const response = await fetch(`/api/posts/search?${params.toString()}`);
+      if (!response.ok) {
+      throw new Error('検索に失敗しました。しばらくしてから再試行してください。');
+      }
+
+      const data = await response.json();
+      const mapped = (Array.isArray(data?.posts) ? data.posts : []).map((post, index) => {
+        const label = emotionLabelByValue[post.emotion] || post.emotion || '楽しい';
+        const option = emotionOptionByLabel[label];
+        const createdAt = post.createdAt || new Date().toISOString();
+
+        return {
+          id: post.id || `search-${index}`,
+          emotion: label,
+          title: post.locationName || '場所未設定',
+          text: post.comment || 'コメントなし',
+          date: toJstLabel(createdAt),
+          createdAt,
+          color: option?.color || resolveEmotionColor(label),
+          lat: Number(post.lat),
+          lng: Number(post.lng),
+        };
+      });
+
+      setSearchResults(sortSearchResults(mapped, searchSortBy));
+    } catch (error) {
+      setSearchError(error?.message || '検索に失敗しました。');
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const handleFocusSearchResult = (item) => {
+    const lng = Number(item?.lng);
+    const lat = Number(item?.lat);
+    if (!Number.isFinite(lng) || !Number.isFinite(lat) || !mapRef.current) {
+      return;
+    }
+
+    const targetIndex = scaleSteps.findIndex((step) => step.label === '100m');
+    mapRef.current.flyTo({
+      center: [lng, lat],
+      zoom: scaleSteps[targetIndex].zoom,
+      duration: 700,
+      essential: true,
+    });
+
+    setScaleIndex(targetIndex);
+    scaleIndexRef.current = targetIndex;
+    setSelectedPlace(buildPlaceData(item.title, [lng, lat]));
+    setActiveTab('map');
+    setStatus(`${item.title}を地図へ表示しました`);
+    setStatusType('success');
   };
 
   const handleSubmitPost = async () => {
@@ -1050,7 +2121,7 @@ function MapPanel() {
 
     const selectedEmotionData = emotionOptions.find((item) => item.value === selectedEmotion);
     if (!selectedEmotionData) {
-      setStatus('選択した感情が見つかりません');
+      setStatus('選択した感惁E見つかりません');
       setStatusType('error');
       return;
     }
@@ -1079,27 +2150,72 @@ function MapPanel() {
       }
 
       if (!coordinates || coordinates.length !== 2) {
-        throw new Error('その場所は地図上に存在しません。正しい場所名を入力してください');
+        throw new Error('そE場所は地図上に存在しません。正しい場所名を入力してください');
       }
     } catch (error) {
-      const message = error?.message || 'その場所は地図上に存在しません。正しい場所名を入力してください';
+      const message = error?.message || 'そE場所は地図上に存在しません。正しい場所名を入力してください';
       setStatus(message);
       setStatusType('error');
       return;
     }
 
-    const commentText = textareaText.trim() || `${selectedEmotionData.label}な気分でした。`;
-    const timestamp = new Date().toLocaleString('ja-JP', {
-      timeZone: 'Asia/Tokyo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    const commentText = textareaText.trim() || `${selectedEmotionData.label}な気Eでした。`;
+    let locationNameForSave = resolvedPlaceName;
+    let municipalityForSave = extractMunicipalityName(resolvedPlaceName);
+    let prefectureForSave = extractPrefectureName(resolvedPlaceName);
 
-    const placeNameForCard = resolvedPlaceName;
-    const nextPlaceData = buildPlaceData(placeNameForCard, coordinates);
+    try {
+      const resolvedLocation = await resolveLocationNameForPost(coordinates[0], coordinates[1], resolvedPlaceName);
+      locationNameForSave = resolvedLocation.locationName || resolvedPlaceName;
+      municipalityForSave = resolvedLocation.municipality || municipalityForSave;
+      prefectureForSave = resolvedLocation.prefecture || prefectureForSave;
+    } catch (error) {
+      console.warn('Failed to normalize location name for ranking:', error);
+    }
+
+    let savedPost;
+
+    try {
+      const createResponse = await fetch('/api/posts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          username: 'tester',
+          emotion: selectedEmotionData.value,
+          lat: coordinates[1],
+          lng: coordinates[0],
+          comment: commentText,
+          locationName: locationNameForSave,
+          municipality: municipalityForSave,
+          prefecture: prefectureForSave,
+          timePeriod: selectedTimePeriod,
+        }),
+      });
+
+      const createData = await createResponse.json().catch(() => ({}));
+
+      if (!createResponse.ok || createData?.status !== 'ok' || !createData?.post) {
+        throw new Error(createData?.message || '投稿の保存に失敗しました');
+      }
+
+      savedPost = createData.post;
+    } catch (error) {
+      setStatus(error?.message || '投稿の保存に失敗しました');
+      setStatusType('error');
+      return;
+    }
+
+    const timestamp = toJstLabel(savedPost.createdAt);
+
+    const placeNameForCard = savedPost.locationName || locationNameForSave || resolvedPlaceName;
+    const postedCoordinates = [Number(savedPost.lng), Number(savedPost.lat)];
+    const finalCoordinates =
+      Number.isFinite(postedCoordinates[0]) && Number.isFinite(postedCoordinates[1])
+        ? postedCoordinates
+        : coordinates;
+    const nextPlaceData = buildPlaceData(placeNameForCard, finalCoordinates);
 
     setSelectedPlace((current) => {
       const base = current || nextPlaceData;
@@ -1111,9 +2227,10 @@ function MapPanel() {
 
       return {
         ...base,
-        coords: coordinates,
+        coords: finalCoordinates,
         name: placeNameForCard,
         emotions: updatedEmotions,
+        postCount: (base.postCount || 0) + 1,
         comments: [{ emotion: selectedEmotionData.label, time: timestamp, text: commentText }, ...base.comments].slice(0, 8),
       };
     });
@@ -1121,28 +2238,30 @@ function MapPanel() {
     setPostedEmotionPoints((current) => [
       ...current,
       {
-        id: `${Date.now()}-${selectedEmotionData.label}`,
+        id: savedPost.id || `${Date.now()}-${selectedEmotionData.label}`,
         name: placeNameForCard,
+        municipality: savedPost.municipality || municipalityForSave || normalizeMunicipalityLabel(placeNameForCard),
+        prefecture: savedPost.prefecture || prefectureForSave,
+        createdAt: savedPost.createdAt,
+        timePeriod: savedPost.timePeriod || selectedTimePeriod,
         emotion: selectedEmotionData.label,
         color: selectedEmotionData.color,
-        coords: coordinates,
+        coords: finalCoordinates,
         radiusMeters: getRadiusForScaleIndex(scaleIndexRef.current),
-        size: 42 + (selectedEmotionData.label === '不安・心配' ? 10 : 0),
-        comments: [
-          { emotion: selectedEmotionData.label, time: timestamp, text: commentText },
-          { emotion: selectedEmotionData.label, time: '最近', text: 'この場所ではその感情が強く感じられています。' },
-        ],
+        size: 42 + (selectedEmotionData.label === '不安E忁EE' ? 10 : 0),
+        comments: [{ emotion: selectedEmotionData.label, time: timestamp, text: commentText }],
       },
     ]);
 
     setTextareaText('');
     setSelectedEmotion('');
+    setSelectedTimePeriod('全時間帯');
     setPostPlaceName('');
     setHidePlaceInputForSelection(false);
     setIsPosting(false);
 
     const normalizedEmotion = normalizeEmotionToGroup(selectedEmotionData.label);
-    setSelectedAreaEmotion(normalizedEmotion);
+    setSelectedAreaEmotion(selectedEmotionData.label);
 
     setRegionEmotionStats((current) => {
       const regionKey = selectedRegion || 'A区';
@@ -1164,57 +2283,80 @@ function MapPanel() {
     setStatusType('success');
   };
 
-  const currentRegionEmotionStats = regionEmotionStats[selectedRegion] || districtEmotionMap[selectedRegion] || districtEmotionMap.A区;
+  const normalizedRegionKey = (selectedRegion || '東京都').trim();
 
-  const handleGenerateTokyoDummyData = () => {
-    const emotionOptionsPool = ['楽しい', '喜び', '不安・心配', '怖い・恐怖', '悲しい・寂しい'];
-    const minLng = 139.5;
-    const maxLng = 139.95;
-    const minLat = 35.55;
-    const maxLat = 35.95;
-
-    const newDummyPoints = Array.from({ length: 1000 }, (_, index) => {
-      const lng = minLng + Math.random() * (maxLng - minLng);
-      const lat = minLat + Math.random() * (maxLat - minLat);
-      const emotion = emotionOptionsPool[Math.floor(Math.random() * emotionOptionsPool.length)];
-
+  const resolvedAnalysisLocation = (() => {
+    const exact = regionAnalysisCatalog[normalizedRegionKey];
+    if (exact) {
       return {
-        id: `dummy-${Date.now()}-${index}`,
-        name: `テスト投稿-${index + 1}`,
-        emotion,
-        color: emotionColorMap[emotion] || '#facc15',
-        coords: [lng, lat],
-        radiusMeters: 20,
-        comments: [
-          { emotion, time: 'テスト', text: 'ダミーデータによる仮投稿です' },
-          { emotion, time: 'テスト', text: '擬似データで動作確認中です' },
-        ],
+        exists: true,
+        name: normalizedRegionKey,
+        level: exact.level,
+        items: exact.children,
+        statsKey: exact.children?.[0]?.area || 'A区',
       };
+    }
+
+    const matchedKey = Object.keys(regionAnalysisCatalog).find((key) => {
+      const normalizedKey = key.replace(/[県市区]/g, '').trim();
+      const normalizedInput = normalizedRegionKey.replace(/[県市区]/g, '').trim();
+      return normalizedKey === normalizedInput || normalizedKey.includes(normalizedInput) || normalizedInput.includes(normalizedKey);
     });
 
-    generatedDummyIdsRef.current = [...generatedDummyIdsRef.current, ...newDummyPoints.map((item) => item.id)];
-    setPostedEmotionPoints((current) => [...current, ...newDummyPoints]);
-    setStatus('東京都内にダミーデータ 1,000 件を追加しました');
-    setStatusType('success');
-  };
+    if (matchedKey) {
+      const target = regionAnalysisCatalog[matchedKey];
+      return {
+        exists: true,
+        name: matchedKey,
+        level: target.level,
+        items: target.children,
+        statsKey: target.children?.[0]?.area || 'A区',
+      };
+    }
 
-  const handleClearDummyData = () => {
-    const dummyIds = new Set(generatedDummyIdsRef.current);
-    setPostedEmotionPoints((current) => current.filter((point) => !dummyIds.has(point.id)));
-    generatedDummyIdsRef.current = [];
-    setStatus('ダミーデータを削除しました');
-    setStatusType('success');
-  };
+    return {
+      exists: false,
+      name: '地名が存在しません',
+      level: analysisLevel,
+      items: [],
+      statsKey: 'A区',
+    };
+  })();
+
+  const regionKeyCandidates = Object.keys(districtEmotionMap);
+  const matchedRegionKey =
+    regionKeyCandidates.find((key) => key.toLowerCase() === normalizedRegionKey.toLowerCase()) ||
+    regionKeyCandidates.find((key) => key.toLowerCase().includes(normalizedRegionKey.toLowerCase())) ||
+    'A区';
+
+  const currentRegionEmotionStats =
+    regionEmotionStats[matchedRegionKey] ||
+    districtEmotionMap[matchedRegionKey] ||
+    districtEmotionMap.A区;
+
+  const displayAnalysisRankingRows = analysisRankingRows;
+
+
+  if (mapLoadError) {
+    return (
+      <div className="map-container" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f3f4f6' }}>
+        <div style={{ width: 'min(640px, calc(100% - 32px))', background: '#fff', borderRadius: '16px', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)', padding: '28px 24px', color: '#0f172a' }}>
+          <h2 style={{ margin: '0 0 12px', fontSize: '2rem' }}>EmotionStrataMap</h2>
+          <p style={{ margin: '0 0 16px', fontSize: '1.1rem', color: '#334155' }}>地図を読み込めませんでした</p>
+          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px 16px', fontFamily: 'monospace', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+            {mapLoadError}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div ref={mapContainerRef} className="map-container">
+      <div ref={mapCanvasRef} className="map-canvas" />
+
       <header className="topbar">
         <div className="topbar-left">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden="true" />
-            <span className="brand-name">感情の地層マップ</span>
-          </div>
-
           <nav className="nav-menu" aria-label="Main navigation">
             <button
               type="button"
@@ -1250,296 +2392,52 @@ function MapPanel() {
         <div className="topbar-right">
           <div className="user-badge">2</div>
           <div className="user-name">山田花子</div>
-          <button type="button" className="logout-button">ログアウト</button>
+            <button type="button" className="logout-button" onClick={onLogout}>ログアウト</button>
         </div>
       </header>
 
       {activeTab === 'search' ? (
-        <div className="search-tab-view">
-          <aside className="search-filter-panel">
-            <div className="search-filter-header">
-              <div className="filter-title">検索条件</div>
-              <div className="filter-count-box">4</div>
-            </div>
-
-            <div className="filter-group">
-              <label className="filter-label">場所・キーワードで検索</label>
-              <input type="text" placeholder="場所・キーワードで検索" className="filter-input" />
-              <div className="filter-hint">例: 駅前, 公園</div>
-            </div>
-
-            <div className="filter-group">
-              <label className="filter-label">感情カテゴリ</label>
-              <div className="emotion-checklist">
-                <label><input type="checkbox" defaultChecked /> 楽しい</label>
-                <label><input type="checkbox" defaultChecked /> 喜び</label>
-                <label><input type="checkbox" defaultChecked /> 不安・心配</label>
-                <label><input type="checkbox" defaultChecked /> 怖い・恐怖</label>
-                <label><input type="checkbox" defaultChecked /> 悲しい・寂しい</label>
-              </div>
-            </div>
-
-            <div className="filter-group">
-              <label className="filter-label">投稿期間</label>
-              <div className="date-row">
-                <input type="text" value="2026/09/14" className="date-input" readOnly />
-                <span>~</span>
-                <input type="text" value="2026/10/14" className="date-input" readOnly />
-              </div>
-            </div>
-
-            <div className="filter-group">
-              <label className="filter-label">並び順</label>
-              <div className="tag-row">
-                <button type="button" className="filter-tag active">新しい順</button>
-                <button type="button" className="filter-tag">古い順</button>
-                <button type="button" className="filter-tag">感情順</button>
-              </div>
-            </div>
-
-            <div className="filter-group">
-              <button type="button" className="apply-button">この条件で検索</button>
-            </div>
-          </aside>
-
-          <main className="search-result-panel">
-            <div className="result-header">
-              <div className="result-title">検索結果</div>
-              <div className="result-count-box">24件</div>
-              <button type="button" className="list-toggle">リスト</button>
-            </div>
-
-            <div className="result-list">
-              {[
-                { id: 11, emotion: '安心', title: 'サンプル駅前広場', text: '夜の街灯が多くて、安全に感じます。', date: '2026/10/12 18:40', color: '#4ade80' },
-                { id: 12, emotion: '危険', title: 'サンプル大通り交差点', text: '歩道が狭く、車が多くて少し不安です。', date: '2026/10/12 17:00', color: '#f87171' },
-                { id: 13, emotion: '不安', title: '川沿いの遊歩道', text: '人が少なく、暗い時間帯は不安を感じます。', date: '2026/10/11 19:25', color: '#a78bfa' },
-                { id: 14, emotion: '楽しい', title: '公園中央広場', text: '音楽イベントがあって、明るい雰囲気でした。', date: '2026/10/11 16:20', color: '#facc15' },
-                { id: 15, emotion: '安心', title: '市役所前の通り', text: '清潔感があり、落ち着いて歩けます。', date: '2026/10/09 12:15', color: '#4ade80' },
-              ].map((item) => (
-                <div key={item.id} className="result-item">
-                  <div className="result-rank">{item.id}</div>
-                  <div className="result-emotion-mark" style={{ background: item.color }} />
-                  <div className="result-main">
-                    <div className="result-title-row">
-                      <strong>{item.title}</strong>
-                      <span className="result-date">{item.date}</span>
-                    </div>
-                    <p>{item.text}</p>
-                  </div>
-                  <button type="button" className="map-link">地図で見る →</button>
-                </div>
-              ))}
-            </div>
-          </main>
-        </div>
+        <SearchTabView
+          emotionOptions={emotionOptions}
+          keyword={searchKeyword}
+          selectedEmotionValues={searchEmotionValues}
+          fromDate={searchFromDate}
+          toDate={searchToDate}
+          sortBy={searchSortBy}
+          isSearching={isSearching}
+          searchError={searchError}
+          searchResults={searchResults}
+          onKeywordChange={setSearchKeyword}
+          onToggleEmotion={handleToggleSearchEmotion}
+          onFromDateChange={setSearchFromDate}
+          onToDateChange={setSearchToDate}
+          onSortByChange={handleSearchSortChange}
+          onSearch={handleRunSearch}
+          onClearConditions={handleClearSearchConditions}
+          onFocusResult={handleFocusSearchResult}
+        />
       ) : activeTab === 'area' ? (
-        <div className="area-analysis-page">
-          <div className="analysis-header">
-            <div className="analysis-title">エリア別分析</div>
-            <div className="analysis-selects">
-              <select
-                value={selectedAreaEmotion}
-                onChange={(event) => setSelectedAreaEmotion(event.target.value)}
-                className="analysis-select"
-              >
-                {areaEmotionOptions.map((item) => (
-                  <option key={item.value} value={item.label}>{item.label}</option>
-                ))}
-              </select>
-              <select
-                value={selectedRegion}
-                onChange={(event) => setSelectedRegion(event.target.value)}
-                className="analysis-select"
-              >
-                {Object.keys(districtEmotionMap).map((district) => (
-                  <option key={district} value={district}>{district}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="analysis-content">
-            <aside className="analysis-ranking-panel">
-              <div className="analysis-panel-header">
-                <div className="panel-label">{selectedAreaEmotion}ランキング</div>
-                <div className="panel-count">{areaRankingByEmotion[selectedAreaEmotion]?.length ?? 0}</div>
-              </div>
-
-              <div className="area-ranking-list">
-                {(areaRankingByEmotion[selectedAreaEmotion] || []).map((item, index) => (
-                  <div key={`${selectedAreaEmotion}-${item.area}`} className="area-ranking-row">
-                    <div className="area-rank-badge">{index + 1}</div>
-                    <div className="area-rank-line">
-                      <div className="area-rank-meta">
-                        <span className="area-name">{item.area}</span>
-                        <span className="area-count">{item.count.toLocaleString()}件</span>
-                      </div>
-                      <div className="area-progress-track">
-                        <span
-                          className="area-progress-fill"
-                          style={{ width: `${item.share}%`, background: areaEmotionOptions.find((emotion) => emotion.label === selectedAreaEmotion)?.color || '#1dc9a8' }}
-                        />
-                      </div>
-                    </div>
-                    <div className="area-percent">{item.share}%</div>
-                  </div>
-                ))}
-              </div>
-            </aside>
-
-            <main className="analysis-trend-panel">
-              <div className="analysis-panel-header">
-                <div className="panel-label">{selectedRegion}の感情傾向</div>
-                <div className="panel-count">{currentRegionEmotionStats?.[selectedAreaEmotion] ?? 0}%</div>
-              </div>
-
-              <div className="trend-visualization">
-                <div className="bubble-scene">
-                  {Object.entries(currentRegionEmotionStats || {}).map(([label, value], index) => {
-                    const color = areaEmotionOptions.find((item) => item.label === label)?.color || '#7dd3fc';
-                    const size = 78 + value * 1.8;
-                    const x = 26 + (index % 3) * 26;
-                    const y = 22 + Math.floor(index / 3) * 28;
-
-                    return (
-                      <div
-                        key={`${selectedRegion}-${label}`}
-                        className="trend-bubble"
-                        style={{
-                          width: `${size}px`,
-                          height: `${size}px`,
-                          background: color,
-                          left: `${x}%`,
-                          top: `${y}%`,
-                          opacity: 0.72,
-                        }}
-                      >
-                        <span>{label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="trend-metric-grid">
-                <div className="metric-card">
-                  <span>投票数</span>
-                  <strong>1,284件</strong>
-                </div>
-                <div className="metric-card">
-                  <span>安心の割合</span>
-                  <strong>{currentRegionEmotionStats?.安心 ?? 0}%</strong>
-                </div>
-                <div className="metric-card">
-                  <span>不安の割合</span>
-                  <strong>{currentRegionEmotionStats?.不安 ?? 0}%</strong>
-                </div>
-                <div className="metric-card wide-card">
-                  <span>最も多い感情</span>
-                  <strong>
-                    {Object.entries(currentRegionEmotionStats || []).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '安心'}
-                  </strong>
-                </div>
-              </div>
-
-              <div className="emotion-breakdown">
-                {Object.entries(currentRegionEmotionStats || [])
-                  .sort((a, b) => b[1] - a[1])
-                  .map(([label, value]) => {
-                    const color = areaEmotionOptions.find((item) => item.label === label)?.color || '#cbd5e1';
-
-                    return (
-                      <div key={`${selectedRegion}-breakdown-${label}`} className="breakdown-row">
-                        <div className="breakdown-label">
-                          <span className="breakdown-dot" style={{ background: color }} />
-                          <span>{label}</span>
-                        </div>
-                        <div className="breakdown-track">
-                          <span className="breakdown-fill" style={{ width: `${value}%`, background: color }} />
-                        </div>
-                        <strong>{value}%</strong>
-                      </div>
-                    );
-                  })}
-              </div>
-
-              <div className="emotion-tag-row">
-                {Object.entries(currentRegionEmotionStats || {}).map(([label, value]) => (
-                  <div key={`${selectedRegion}-tag-${label}`} className="emotion-tag" style={{ background: areaEmotionOptions.find((item) => item.label === label)?.color || '#cbd5e1' }}>
-                    {label} {value}%
-                  </div>
-                ))}
-              </div>
-            </main>
-          </div>
-        </div>
+        <AreaAnalysisView
+          areaEmotionOptions={areaEmotionOptions}
+          selectedAreaEmotion={selectedAreaEmotion}
+          setSelectedAreaEmotion={setSelectedAreaEmotion}
+          selectedMunicipality={selectedMunicipality}
+          setSelectedMunicipality={setSelectedMunicipality}
+          municipalityOptions={municipalityTypesForRegion}
+          analysisLevel={analysisLevel}
+          setAnalysisLevel={setAnalysisLevel}
+          selectedRegion={selectedRegion}
+          setSelectedRegion={setSelectedRegion}
+          regionAnalysisCatalog={regionAnalysisCatalog}
+          resolvedAnalysisLocation={resolvedAnalysisLocation}
+          analysisRankingRows={displayAnalysisRankingRows}
+        />
       ) : activeTab === 'myposts' ? (
-        <div className="my-posts-page">
-          <div className="my-posts-header">
-            <div className="my-posts-title-wrap">
-              <div className="my-posts-title">マイ投稿</div>
-              <div className="my-posts-subtitle">自分が投稿した投稿は以下の通りです</div>
-            </div>
-
-            <div className="my-posts-actions">
-              <div className="mini-count-box">5</div>
-              <div className="mini-count-box">6</div>
-              <div className="mini-count-box">3</div>
-              <select
-                value={mypostSort}
-                onChange={(event) => setMypostSort(event.target.value)}
-                className="myposts-sort"
-              >
-                <option>すべての投稿</option>
-                <option>新しい順</option>
-                <option>古い順</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="myposts-table-shell">
-            <table className="myposts-table">
-              <thead>
-                <tr>
-                  <th>感情</th>
-                  <th>場所</th>
-                  <th>コメント</th>
-                  <th>投稿日時</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {myPosts.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <span className="emotion-pill" style={{ background: item.color }}>
-                        {item.emotion}
-                      </span>
-                    </td>
-                    <td>{item.place}</td>
-                    <td>{item.comment}</td>
-                    <td>{item.date}</td>
-                    <td>
-                      <div className="row-actions">
-                        <button type="button" className="action-button edit-button">編集</button>
-                        <button type="button" className="action-button delete-button">削除</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="myposts-pagination">
-            <button type="button" className="pager-button">‹</button>
-            <button type="button" className="pager-button active">1</button>
-            <button type="button" className="pager-button">2</button>
-            <button type="button" className="pager-button">3</button>
-            <button type="button" className="pager-button">10</button>
-          </div>
-        </div>
+        <MyPostsView
+          myPosts={myPosts}
+          mypostSort={mypostSort}
+          setMypostSort={setMypostSort}
+        />
       ) : (
         <>
           <button
@@ -1575,7 +2473,7 @@ function MapPanel() {
                       />
                     </div>
                     <button type="button" className="map-select-button" onClick={openMapPlaceSelectionPost}>
-                      地図上をタップして感情を投稿する
+                      地図上をタチEEして感情を投稿する
                     </button>
                   </>
                 )}
@@ -1584,7 +2482,21 @@ function MapPanel() {
                   <div className="post-step">1 場所を指定済み</div>
                 )}
 
-                <div className="post-step">2 今の感情を選ぶ</div>
+                <div className="post-step">2 今E感情を選ぶ</div>
+                <div className="post-step">時間帯</div>
+                <div className="time-period-options" role="group" aria-label="時間帯">
+                  {['全時間帯', '朝', '昼', '夕方', '夜'].map((period) => (
+                    <button
+                      key={period}
+                      type="button"
+                      className={`time-period-button ${selectedTimePeriod === period ? 'selected' : ''}`}
+                      aria-pressed={selectedTimePeriod === period}
+                      onClick={() => setSelectedTimePeriod(period)}
+                    >
+                      {period}
+                    </button>
+                  ))}
+                </div>
                 <div className="emotion-grid">
                   {emotionOptions.map((emotion) => (
                     <button
@@ -1622,32 +2534,40 @@ function MapPanel() {
             </div>
           )}
 
-          <form className="search-panel" onSubmit={handleSearch}>
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchText}
-              onChange={handleSearchInput}
-              placeholder="場所を検索"
-              aria-label="Place search"
-            />
-            <button type="submit">検索</button>
-          </form>
+          <div className="search-composer">
+            <form className="search-panel google-search-panel" onSubmit={handleSearch}>
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchText}
+                onChange={handleSearchInput}
+                aria-label="Place search"
+                className="google-search-input"
+                placeholder="地域名や場所を検索"
+              />
+              <button type="submit" className="google-search-submit" aria-label="Search">
+                <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false">
+                  <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path d="m16 16 4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+              </button>
+            </form>
 
-          {searchSuggestions.length > 0 && (
-            <div className="suggestion-list" role="listbox">
-              {searchSuggestions.map((feature) => (
-                <button
-                  key={`${feature.id}-${feature.place_name}`}
-                  type="button"
-                  className="suggestion-item"
-                  onClick={() => selectSuggestion(feature)}
-                >
-                  {feature.place_name}
-                </button>
-              ))}
-            </div>
-          )}
+            {searchSuggestions.length > 0 && (
+              <div className="suggestion-list" role="listbox">
+                {searchSuggestions.map((feature) => (
+                  <button
+                    key={`${feature.id}-${feature.place_name}`}
+                    type="button"
+                    className="suggestion-item"
+                    onClick={() => selectSuggestion(feature)}
+                  >
+                    {feature.place_name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           {status && <div className={`search-status ${statusType}`}>{status}</div>}
 
@@ -1656,7 +2576,7 @@ function MapPanel() {
               <div className="info-header">
                 <div className="info-title">{selectedPlace.name}</div>
                 <div className="info-header-actions">
-                  <div className="info-score">{selectedPlace.emotions.reduce((sum, item) => sum + item.value, 0)}</div>
+                  <div className="info-score">{selectedPlace.postCount ?? selectedPlace.emotions.reduce((sum, item) => sum + item.value, 0)}</div>
                   <button
                     type="button"
                     className="info-close-button"
@@ -1672,7 +2592,7 @@ function MapPanel() {
                 <img src={selectedPlace.photo} alt={selectedPlace.name} className="info-image" />
               </div>
 
-              <div className="info-section-title">この場所の感情</div>
+              <div className="info-section-title">こE地域E感情</div>
               <div className="emotion-summary">
                 <div className="combined-emotion-bar">
                   {selectedPlace.emotions.map((emotion) => {
@@ -1701,30 +2621,31 @@ function MapPanel() {
               </div>
 
               <div className="info-comment-block">
-                <div className="info-section-title">コメント</div>
+                <div className="info-section-title">コメント（{selectedPlace.comments.length}）</div>
                 <div className="comment-list">
-                  {selectedPlace.comments.map((comment) => (
-                    <div key={`${comment.time}-${comment.text}`} className="comment-item">
+                  {selectedPlace.comments.length > 0 ? selectedPlace.comments.map((comment, index) => (
+                    <div key={`${comment.time}-${comment.text}-${index}`} className="comment-item">
                       <div className="comment-header-line">
                         <span className="comment-emotion">{comment.emotion}</span>
                         <span className="comment-time">{comment.time}</span>
                       </div>
                       <p>{comment.text}</p>
                     </div>
-                  ))}
+                  )) : <div className="comment-empty">この地域にはまだコメントがありません</div>}
                 </div>
               </div>
             </div>
           )}
 
-          <div className="zoom-controls" aria-label="Map controls">
+          <div className="map-controls-stack">
+            <div className="zoom-controls" aria-label="Map controls">
             <button
               type="button"
               className="location-button"
               aria-label="Current location"
               onClick={() => {
                 if (!navigator.geolocation) {
-                  setStatus('このブラウザでは現在地を取得できません');
+                  setStatus('こEブラウザでは現在地を取得できません');
                   setStatusType('error');
                   return;
                 }
@@ -1754,82 +2675,116 @@ function MapPanel() {
             >
               ◎
             </button>
-            <button
-              type="button"
-              className="zoom-button"
-              aria-label="Zoom in"
-              onClick={() => changeScale(scaleIndex + 1, 220)}
-            >
-              ＋
-            </button>
-            <button
-              type="button"
-              className="zoom-button"
-              aria-label="Zoom out"
-              onClick={() => changeScale(scaleIndex - 1, 220)}
-            >
-              －
-            </button>
-          </div>
-
-          {import.meta.env.DEV && (
-            <div
-              style={{
-                position: 'absolute',
-                right: '18px',
-                bottom: '92px',
-                display: 'flex',
-                gap: '8px',
-                zIndex: 20,
-              }}
-            >
+            <div className="zoom-button-group">
               <button
                 type="button"
-                onClick={handleGenerateTokyoDummyData}
-                style={{
-                  background: '#2563eb',
-                  color: '#fff',
-                  border: 'none',
-                  borderRadius: '999px',
-                  padding: '8px 14px',
-                  fontWeight: 700,
-                  boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
-                  cursor: 'pointer',
-                }}
+                className="zoom-button"
+                aria-label="Zoom in"
+                onClick={() => changeScale(scaleIndex + 1, 220)}
               >
-                ダミー 1万件生成
+                ＋
               </button>
               <button
                 type="button"
-                onClick={handleClearDummyData}
-                style={{
-                  background: '#ef4444',
-                  color: '#fff',
-                  border: 'none',
-                  borderRadius: '999px',
-                  padding: '8px 14px',
-                  fontWeight: 700,
-                  boxShadow: '0 4px 12px rgba(0,0,0,0.18)',
-                  cursor: 'pointer',
-                }}
+                className="zoom-button"
+                aria-label="Zoom out"
+                onClick={() => changeScale(scaleIndex - 1, 220)}
               >
-                すぐ消す
+                －
               </button>
             </div>
-          )}
-
-          <div className="scale-panel" aria-label="Scale selector">
-            {scaleSteps.map((step, index) => (
-              <button
-                key={step.label}
-                type="button"
-                className={`scale-button ${scaleIndex === index ? 'active' : ''}`}
-                onClick={() => changeScale(index, 250)}
-              >
-                {step.label}
-              </button>
-            ))}
           </div>
+          </div>
+
+          <section className="timeline-panel" aria-label="時系列表示">
+            <div className="timeline-header">
+              <div className="timeline-title-group">
+                <strong>時系列表示</strong>
+                <span>{timelineVisiblePosts.length}件</span>
+              </div>
+              <strong className="timeline-current-month">
+                {timelinePeriodLabel}
+              </strong>
+            </div>
+
+            <input
+              className="timeline-slider"
+              type="range"
+              min="0"
+              max={Math.max(0, timelineSliderMax)}
+              step="1"
+              value={timelineSliderValue}
+              disabled={timelineSliderMax < 1}
+              aria-label="Timeline selection"
+              aria-valuetext={timelinePeriodLabel}
+              onChange={(event) => {
+                setIsTimelinePlaying(false);
+                const value = Number(event.target.value);
+                if (timelineGranularity === 'year') {
+                  setTimelineYear(value + 2010);
+                } else if (timelineGranularity === 'hour') {
+                  setTimelineHour(value);
+                } else {
+                  setTimelineMonth(value);
+                }
+              }}
+            />
+
+            <div className="timeline-month-range">
+              {timelineGranularity === 'year' ? (
+                <><span>{'2010\u5e74'}</span><span>{latestTimelineYear}{'\u5e74'}</span></>
+              ) : timelineGranularity === 'hour' ? (
+                <><span>{'0\u6642'}</span><span>{'23\u6642'}</span></>
+              ) : (
+                <><span>{'1\u6708'}</span><span>{'12\u6708'}</span></>
+              )}
+            </div>
+
+            <div className="timeline-footer">
+              <button
+                type="button"
+                className="timeline-play-button"
+                onClick={() => setIsTimelinePlaying((playing) => !playing)}
+                disabled={timelineSliderMax < 1}
+                aria-pressed={isTimelinePlaying}
+              >
+                {isTimelinePlaying ? '❚❚ 停止' : '▶ 再生'}
+              </button>
+              <label className="timeline-unit-control">
+                <span>表示単位</span>
+                <select
+                  value={timelineGranularity}
+                  onChange={(event) => {
+                    setIsTimelinePlaying(false);
+                    setTimelineGranularity(event.target.value);
+                  }}
+                  aria-label="表示期間の単位"
+                >
+                  <option value="year">{'\u5e74'}</option>
+                  <option value="month">{'\u6708'}</option>
+                  <option value="hour">{'\u6642\u9593'}</option>
+                </select>
+              </label>
+              <div className="timeline-period-control" role="group" aria-label="地図に表示する時間帯">
+                <span className="timeline-period-label">時間帯</span>
+                {timelineTimePeriods.map((period) => (
+                  <button
+                    key={period}
+                    type="button"
+                    className={`timeline-period-button ${timelineTimePeriod === period ? 'selected' : ''}`}
+                    aria-pressed={timelineTimePeriod === period}
+                    onClick={() => setTimelineTimePeriod(period)}
+                  >
+                    {period}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {timelineVisiblePosts.length === 0 && (
+              <div className="timeline-empty-state">この期間・時間帯の投稿はありません</div>
+            )}
+          </section>
         </>
       )}
     </div>

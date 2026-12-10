@@ -4,7 +4,7 @@ import com.example.backend.entity.Emotion;
 import com.example.backend.entity.User;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -27,7 +27,7 @@ class RepositoryIntegrationTest {
 
         Emotion emotion = new Emotion();
         emotion.setName("happy");
-        emotion.setDisplayName("楽しい");
+        emotion.setDisplayName("讌ｽ縺励＞");
         emotion.setIconColor("#2ecc71");
         emotion = emotionRepository.save(emotion);
 

@@ -7,8 +7,14 @@ body,
 }
 
 body {
-  font-family: system-ui, sans-serif;
+  font-family: Roboto, "Noto Sans JP", sans-serif;
   background: #eef2f5;
+}
+
+/* Temporarily show the interface without bold or semibold text. */
+body,
+body * {
+  font-weight: 400 !important;
 }
 
 #root {
