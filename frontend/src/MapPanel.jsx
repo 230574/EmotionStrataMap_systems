@@ -56,7 +56,7 @@ const areaEmotionOptions = [
 ];
 const municipalityTypeOptions = ['市', '区', '町', '村'];
 const TOKYO_23_WARDS = new Set([
-  '十E田区', '中央区', '港区', '新宿区', '斁E区', '台東区', '墨田区', '江東区', '品川区', '目黒区',
+  '世田谷区', '中央区', '港区', '新宿区', '文京区', '台東区', '墨田区', '江東区', '品川区', '目黒区',
   '大田区', '世田谷区', '渋谷区', '中野区', '杉並区', '豊島区', '北区', '荒川区', '板橋区', '練馬区',
   '足立区', '葛飾区', '江戸川区',
 ]);
@@ -1090,7 +1090,7 @@ function MapPanel({ onLogout, user }) {
               {
                 emotion: label,
                 time: timestamp,
-                text: post.comment || `${label}な気Eでした。`,
+                text: post.comment || `${label}な気分でした。`,
               },
             ],
           };
@@ -1163,7 +1163,7 @@ function MapPanel({ onLogout, user }) {
       }
 
       const area = normalizeMunicipalityLabel(post.municipality || post.name || '');
-      if (!area || area.startsWith('地図上E場所')) {
+      if (!area || area.startsWith('地図上の場所')) {
         return;
       }
       const postRegionMatches = post.prefecture === selectedRegion || isAreaInSelectedRegion(area, selectedRegion);
@@ -1213,7 +1213,7 @@ function MapPanel({ onLogout, user }) {
     const comments = nearbyPosts
       .flatMap((post) => (Array.isArray(post.comments) ? post.comments : []).map((comment) => ({
       emotion: comment.emotion || emotionLabelByValue[post.emotion] || post.emotion || '感情未設定',
-        time: comment.time || '日時不E',
+        time: comment.time || '日時不明',
         text: comment.text || '',
       })))
       .filter((comment) => comment.text)
@@ -1749,7 +1749,7 @@ function MapPanel({ onLogout, user }) {
             .map((feature) => feature.properties?.name || feature.properties?.['name_ja'] || feature.properties?.['name_en'])
             .filter(Boolean);
 
-          const placeName = labelCandidates[0] || `地図上E場所 (${lng.toFixed(3)}, ${lat.toFixed(3)})`;
+          const placeName = labelCandidates[0] || `地図上の場所 (${lng.toFixed(3)}, ${lat.toFixed(3)})`;
           setSelectedPlace(buildPlaceData(placeName, [lng, lat]));
           setPostPlaceName('');
           setHidePlaceInputForSelection(true);
@@ -1875,14 +1875,14 @@ function MapPanel({ onLogout, user }) {
     const place = searchText.trim();
 
     if (!place) {
-      setStatus('場所をE力してください');
+      setStatus('場所を入力してください');
       setStatusType('error');
       setSearchSuggestions([]);
       return;
     }
 
     try {
-      setStatus('場所を検索してぁEぁE..');
+      setStatus('場所を検索してください…');
       setStatusType('');
 
       const result = await findPlaceCoordinatesByMapboxSearch(place);
@@ -2121,7 +2121,7 @@ function MapPanel({ onLogout, user }) {
 
     const selectedEmotionData = emotionOptions.find((item) => item.value === selectedEmotion);
     if (!selectedEmotionData) {
-      setStatus('選択した感惁E見つかりません');
+      setStatus('選択した感情が見つかりません');
       setStatusType('error');
       return;
     }
@@ -2150,16 +2150,16 @@ function MapPanel({ onLogout, user }) {
       }
 
       if (!coordinates || coordinates.length !== 2) {
-        throw new Error('そE場所は地図上に存在しません。正しい場所名を入力してください');
+        throw new Error('その場所は地図上に存在しません。正しい場所名を入力してください');
       }
     } catch (error) {
-      const message = error?.message || 'そE場所は地図上に存在しません。正しい場所名を入力してください';
+      const message = error?.message || 'その場所は地図上に存在しません。正しい場所名を入力してください';
       setStatus(message);
       setStatusType('error');
       return;
     }
 
-    const commentText = textareaText.trim() || `${selectedEmotionData.label}な気Eでした。`;
+    const commentText = textareaText.trim() || `${selectedEmotionData.label}な気分でした。`;
     let locationNameForSave = resolvedPlaceName;
     let municipalityForSave = extractMunicipalityName(resolvedPlaceName);
     let prefectureForSave = extractPrefectureName(resolvedPlaceName);
@@ -2248,7 +2248,7 @@ function MapPanel({ onLogout, user }) {
         color: selectedEmotionData.color,
         coords: finalCoordinates,
         radiusMeters: getRadiusForScaleIndex(scaleIndexRef.current),
-        size: 42 + (selectedEmotionData.label === '不安E忁EE' ? 10 : 0),
+        size: 42 + (selectedEmotionData.label === '不安・心配' ? 10 : 0),
         comments: [{ emotion: selectedEmotionData.label, time: timestamp, text: commentText }],
       },
     ]);
@@ -2482,7 +2482,7 @@ function MapPanel({ onLogout, user }) {
                   <div className="post-step">1 場所を指定済み</div>
                 )}
 
-                <div className="post-step">2 今E感情を選ぶ</div>
+                <div className="post-step">2 今の感情を選ぶ</div>
                 <div className="post-step">時間帯</div>
                 <div className="time-period-options" role="group" aria-label="時間帯">
                   {['全時間帯', '朝', '昼', '夕方', '夜'].map((period) => (
@@ -2592,7 +2592,7 @@ function MapPanel({ onLogout, user }) {
                 <img src={selectedPlace.photo} alt={selectedPlace.name} className="info-image" />
               </div>
 
-              <div className="info-section-title">こE地域E感情</div>
+              <div className="info-section-title">この地域の感情</div>
               <div className="emotion-summary">
                 <div className="combined-emotion-bar">
                   {selectedPlace.emotions.map((emotion) => {
@@ -2645,7 +2645,7 @@ function MapPanel({ onLogout, user }) {
               aria-label="Current location"
               onClick={() => {
                 if (!navigator.geolocation) {
-                  setStatus('こEブラウザでは現在地を取得できません');
+                  setStatus('このブラウザーでは現在地を取得できません');
                   setStatusType('error');
                   return;
                 }
