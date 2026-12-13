@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.security.Principal;
 import java.util.stream.Collectors;
 
 @RestController
@@ -22,22 +23,17 @@ public class PostController {
 
     @GetMapping("/posts")
     public Map<String, Object> listPosts() {
-        List<Map<String, Object>> posts = postService.findAllVisible().stream()
-                .map(post -> {
-                    Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("id", post.getId());
-                    item.put("username", post.getUser().getUsername());
-                    item.put("emotion", post.getEmotion().getName());
-                    item.put("lat", post.getLatitude());
-                    item.put("lng", post.getLongitude());
-                    item.put("comment", post.getComment());
-                    item.put("locationName", post.getLocationName());
-                    item.put("municipality", post.getMunicipality());
-                    item.put("prefecture", post.getPrefecture());
-                    item.put("timePeriod", post.getTimePeriod());
-                    item.put("createdAt", post.getCreatedAt().toString());
-                    return item;
-                })
+        return postListResponse(postService.findAllVisible());
+    }
+
+    @GetMapping("/my-posts")
+    public Map<String, Object> listMyPosts(Principal principal) {
+        return postListResponse(postService.findVisibleByUsername(principal.getName()));
+    }
+
+    private Map<String, Object> postListResponse(List<Post> sourcePosts) {
+        List<Map<String, Object>> posts = sourcePosts.stream()
+                .map(this::toPostResponse)
                 .collect(Collectors.toList());
 
         Map<String, Object> response = new LinkedHashMap<>();
@@ -47,10 +43,27 @@ public class PostController {
         return response;
     }
 
+    private Map<String, Object> toPostResponse(Post post) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", post.getId());
+        item.put("username", post.getUser().getUsername());
+        item.put("emotion", post.getEmotion().getName());
+        item.put("lat", post.getLatitude());
+        item.put("lng", post.getLongitude());
+        item.put("comment", post.getComment());
+        item.put("locationName", post.getLocationName());
+        item.put("municipality", post.getMunicipality());
+        item.put("prefecture", post.getPrefecture());
+        item.put("timePeriod", post.getTimePeriod());
+        item.put("createdAt", post.getCreatedAt().toString());
+        return item;
+    }
+
     @PostMapping("/posts")
-    public ResponseEntity<Map<String, Object>> createPost(@RequestBody Map<String, Object> payload) {
+    public ResponseEntity<Map<String, Object>> createPost(@RequestBody Map<String, Object> payload,
+            Principal principal) {
         try {
-            String username = String.valueOf(payload.getOrDefault("username", "tester"));
+            String username = principal.getName();
             String emotionName = String.valueOf(payload.getOrDefault("emotion", "happy"));
             double latitude = Double.parseDouble(String.valueOf(payload.getOrDefault("lat", 0.0)));
             double longitude = Double.parseDouble(String.valueOf(payload.getOrDefault("lng", 0.0)));
@@ -91,10 +104,26 @@ public class PostController {
         }
     }
 
-    @DeleteMapping("/posts/{postId}")
-    public ResponseEntity<Map<String, Object>> deletePost(@PathVariable Long postId) {
+    @PutMapping("/posts/{postId}")
+    public ResponseEntity<Map<String, Object>> updatePost(@PathVariable Long postId,
+            @RequestBody Map<String, Object> payload, Principal principal) {
         try {
-            postService.deletePost(postId);
+            String emotion = payload.get("emotion") == null ? null : String.valueOf(payload.get("emotion"));
+            String comment = payload.get("comment") == null ? "" : String.valueOf(payload.get("comment"));
+            Post updated = postService.updatePost(postId, principal.getName(), emotion, comment);
+            return ResponseEntity.ok(Map.of("status", "ok", "post", toPostResponse(updated)));
+        } catch (Exception ex) {
+            Map<String, Object> response = new LinkedHashMap<>();
+            response.put("status", "error");
+            response.put("message", ex.getMessage());
+            return ResponseEntity.badRequest().body(response);
+        }
+    }
+
+    @DeleteMapping("/posts/{postId}")
+    public ResponseEntity<Map<String, Object>> deletePost(@PathVariable Long postId, Principal principal) {
+        try {
+            postService.deletePost(postId, principal.getName());
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("status", "ok");
             response.put("message", "post deleted");

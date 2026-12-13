@@ -28,7 +28,7 @@ export function getRadiusForScaleIndex(index) {
 }
 
 export function getDisplayRadiusMeters(point, scaleIndex, fallbackRadiusMeters) {
-  if (scaleIndex === 1 && point?.sourceType === 'map-label') {
+  if (scaleIndex >= 1 && point?.sourceType === 'map-label') {
     return point?.radiusMeters || fallbackRadiusMeters;
   }
 

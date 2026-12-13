@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import AreaAnalysisView from './map/components/AreaAnalysisView';
 import MyPostsView from './map/components/MyPostsView';
+import MyPostEditView from './map/components/MyPostEditView';
 import SearchTabView from './map/components/SearchTabView';
+import {
+  buildLandmarkRepresentativePoints,
+  getLandmarkCandidateLayerIds,
+} from './map/utils/landmarkHelpers';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
 
@@ -89,6 +94,21 @@ const toJstLabel = (isoText) => {
     minute: '2-digit',
   });
 };
+
+function toMyPostViewModel(post) {
+  const emotion = emotionLabelByValue[post.emotion] || post.emotion || '感情未設定';
+  const option = emotionOptionByLabel[emotion];
+  return {
+    id: post.id,
+    emotion,
+    emotionValue: post.emotion,
+    place: post.locationName || '場所未設定',
+    comment: post.comment || '',
+    date: toJstLabel(post.createdAt),
+    createdAt: post.createdAt,
+    color: option?.color || '#64748b',
+  };
+}
 
 const areaRankingByEmotion = {
   安全: [
@@ -307,16 +327,15 @@ function getRepresentativeEmotionStats(centerPoint, points, radiusMeters) {
   const winner = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
   const count = winner[1];
   const representativeEmotion = getDominantEmotionLabel(centerPoint, inRange, radiusMeters);
-  if (representativeEmotion === 'other_plusN') return null;
 
   return { emotion: representativeEmotion, share: count / inRange.length };
 }
 
 function getRepresentativeEmotionOpacity(share) {
-  if (share >= 0.8) return 0.62;
-  if (share >= 0.6) return 0.48;
-  if (share >= 0.4) return 0.35;
-  return 0.32;
+  if (share >= 0.8) return 0.34;
+  if (share >= 0.6) return 0.27;
+  if (share >= 0.4) return 0.2;
+  return 0.16;
 }
 
 function withCircleFade(data, fade) {
@@ -384,10 +403,11 @@ function clusterNearbyEmotionPoints(points, radiusMeters) {
     });
 
     if (existingCluster) {
+      const previousCount = existingCluster.points.length;
       existingCluster.points.push(point);
-      const totalLng = existingCluster.center[0] * existingCluster.points.length + point.coords[0];
-      const totalLat = existingCluster.center[1] * existingCluster.points.length + point.coords[1];
-      const nextCount = existingCluster.points.length + 1;
+      const nextCount = previousCount + 1;
+      const totalLng = existingCluster.center[0] * previousCount + point.coords[0];
+      const totalLat = existingCluster.center[1] * previousCount + point.coords[1];
       existingCluster.center = [totalLng / nextCount, totalLat / nextCount];
       return;
     }
@@ -435,7 +455,7 @@ function getRadiusForScaleIndex(index) {
 }
 
 function getDisplayRadiusMeters(point, scaleIndex, fallbackRadiusMeters) {
-  if (scaleIndex === 1 && point?.sourceType === 'map-label') {
+  if (scaleIndex >= 1 && point?.sourceType === 'map-label') {
     return point?.radiusMeters || fallbackRadiusMeters;
   }
 
@@ -835,6 +855,10 @@ function MapPanel({ onLogout, user }) {
   const [hidePlaceInputForSelection, setHidePlaceInputForSelection] = useState(false);
   const [representativePoints, setRepresentativePoints] = useState([]);
   const [postedEmotionPoints, setPostedEmotionPoints] = useState([]);
+  const [myPosts, setMyPosts] = useState([]);
+  const [myPostsLoading, setMyPostsLoading] = useState(true);
+  const [myPostsError, setMyPostsError] = useState('');
+  const [editingPost, setEditingPost] = useState(null);
   const [activeTab, setActiveTab] = useState('map');
   const [mapLoadError, setMapLoadError] = useState('');
   const [searchKeyword, setSearchKeyword] = useState('');
@@ -906,6 +930,54 @@ function MapPanel({ onLogout, user }) {
       return;
     }
 
+    const effectiveScaleIndex = scaleIndexRef.current >= 2 || map.getZoom() >= 14.5
+      ? Math.max(scaleIndexRef.current, map.getZoom() >= 16.5 ? 3 : 2)
+      : scaleIndexRef.current;
+
+    const styleLayers = map.getStyle()?.layers || [];
+
+    if (effectiveScaleIndex >= 2) {
+      const landmarkLayerIds = getLandmarkCandidateLayerIds(styleLayers);
+      if (!landmarkLayerIds.length) {
+        const emptyKey = `${effectiveScaleIndex}:landmark:empty`;
+        if (lastDynamicRepresentativeKeyRef.current !== emptyKey) {
+          lastDynamicRepresentativeKeyRef.current = emptyKey;
+          setRepresentativePoints([]);
+        }
+        return;
+      }
+
+      try {
+        const features = map.queryRenderedFeatures({ layers: landmarkLayerIds });
+        const landmarkPoints = buildLandmarkRepresentativePoints(features, effectiveScaleIndex)
+          .map((item) => ({
+            ...item,
+            emotion: '楽しい',
+            color: '#facc15',
+            isRepresentative: true,
+            sourceType: 'map-label',
+            scaleMode: 'landmark',
+            comments: getCircleComments({ emotion: '楽しい' }, '楽しい'),
+          }));
+
+        const nextKey = landmarkPoints.length === 0
+          ? `${effectiveScaleIndex}:landmark:empty`
+          : `${effectiveScaleIndex}:landmark:${JSON.stringify(
+              landmarkPoints.map((point) => `${point.name}:${point.coords.join(',')}:${point.radiusMeters}`)
+            )}`;
+
+        if (nextKey === lastDynamicRepresentativeKeyRef.current) {
+          return;
+        }
+
+        lastDynamicRepresentativeKeyRef.current = nextKey;
+        setRepresentativePoints(landmarkPoints);
+      } catch (error) {
+        console.warn('Dynamic landmark label extraction failed:', error);
+      }
+      return;
+    }
+
     const placeClassAllowList = new Set([
       'country',
       'state',
@@ -924,7 +996,6 @@ function MapPanel({ onLogout, user }) {
       'quarter',
     ]);
 
-    const styleLayers = map.getStyle()?.layers || [];
     const candidateLayerIds = styleLayers
       .filter((layer) => {
         if (layer.type !== 'symbol') return false;
@@ -1000,6 +1071,7 @@ function MapPanel({ onLogout, user }) {
             radiusMeters: isMajorAreaLabel ? 2000 : 1000,
             isRepresentative: true,
             sourceType: 'map-label',
+            scaleMode: 'region',
             comments: getCircleComments({ emotion: '楽しい' }, '楽しい'),
           };
         })
@@ -1010,7 +1082,9 @@ function MapPanel({ onLogout, user }) {
         return;
       }
 
-      const nextKey = JSON.stringify(dynamicPoints.map((point) => `${point.name}:${point.coords.join(',')}`));
+      const nextKey = `${effectiveScaleIndex}:region:${JSON.stringify(
+        dynamicPoints.map((point) => `${point.name}:${point.coords.join(',')}`)
+      )}`;
 
       if (nextKey === lastDynamicRepresentativeKeyRef.current) {
         return;
@@ -1128,6 +1202,36 @@ function MapPanel({ onLogout, user }) {
     };
   }, []);
 
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function loadMyPosts() {
+      setMyPostsLoading(true);
+      setMyPostsError('');
+      try {
+        const response = await fetch('/api/my-posts', { credentials: 'same-origin' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data?.message || 'マイ投稿を読み込めませんでした');
+        }
+        if (!isCancelled) {
+          setMyPosts((Array.isArray(data?.posts) ? data.posts : []).map(toMyPostViewModel));
+        }
+      } catch (error) {
+        if (!isCancelled) {
+          setMyPostsError(error?.message || 'マイ投稿を読み込めませんでした');
+        }
+      } finally {
+        if (!isCancelled) setMyPostsLoading(false);
+      }
+    }
+
+    loadMyPosts();
+    return () => {
+      isCancelled = true;
+    };
+  }, [user?.username]);
+
   const municipalityTypesForRegion = municipalityTypeOptions.filter((type) =>
     postedEmotionPoints.some((post) => {
       const area = normalizeMunicipalityLabel(post.municipality || post.name || '');
@@ -1187,16 +1291,10 @@ function MapPanel({ onLogout, user }) {
     setAnalysisRankingRows(rows.length > 0 ? rows : [{ area: 'データなし', share: 0, count: 0 }]);
   }, [selectedAreaEmotion, selectedMunicipality, selectedRegion, postedEmotionPoints, municipalityTypesForRegion.join(',')]);
 
-  const myPosts = [
-    { id: 1, emotion: '不安', place: 'サンプル駅前', comment: '夜の帰り道が少し不安になる。', date: '2026/10/12 18:40', color: '#ef4444' },
-    { id: 2, emotion: '安心', place: '川沿いの遊歩道', comment: '朝の散歩が気持ちよく、少し安心した。', date: '2026/10/11 07:55', color: '#22c55e' },
-    { id: 3, emotion: '楽しい', place: '中央公園', comment: '子どもたちの笑い声が良い気分にさせる。', date: '2026/10/06 13:20', color: '#facc15' },
-    { id: 4, emotion: '感動', place: '星屑テラス', comment: '夕景がきれいで胸が熱くなった。', date: '2026/10/30 17:45', color: '#f97316' },
-    { id: 5, emotion: '悲しい', place: '旧商店街', comment: '店が閉まっていて少し寂しさを感じた。', date: '2026/09/22 15:10', color: '#3b82f6' },
-  ];
-
-  const buildPlaceData = (placeName, coords = null) => {
-    const radiusMeters = getRadiusForScaleIndex(scaleIndexRef.current);
+  const buildPlaceData = (placeName, coords = null, customRadiusMeters = null) => {
+    const radiusMeters = Number.isFinite(customRadiusMeters) && customRadiusMeters > 0
+      ? customRadiusMeters
+      : getRadiusForScaleIndex(scaleIndexRef.current);
     const nearbyPosts = coords
       ? postedEmotionPoints.filter((post) =>
           post?.coords && haversineDistanceMeters(coords, post.coords) <= radiusMeters
@@ -1247,6 +1345,8 @@ function MapPanel({ onLogout, user }) {
     let circleMouseEnterHandler = null;
     let circleMouseLeaveHandler = null;
     let representativeCircleClickHandler = null;
+    let representativeCircleMouseEnterHandler = null;
+    let representativeCircleMouseLeaveHandler = null;
 
     const refreshCircleLayer = () => {
       if (!map.isStyleLoaded || !map.isStyleLoaded()) {
@@ -1286,20 +1386,32 @@ function MapPanel({ onLogout, user }) {
       }
       if (representativeCircleClickHandler && map.getLayer('representative-emotion-layer')) {
         map.off('click', 'representative-emotion-layer', representativeCircleClickHandler);
+        map.off('mouseenter', 'representative-emotion-layer', representativeCircleMouseEnterHandler);
+        map.off('mouseleave', 'representative-emotion-layer', representativeCircleMouseLeaveHandler);
         representativeCircleClickHandler = null;
       }
       const isFiveKmScale = scaleIndexRef.current === 0;
-      const anchorPoints = representativePoints;
-      const allVisiblePoints = [...representativePoints, ...timelineVisiblePosts];
-      const visiblePoints = isFiveKmScale ? anchorPoints : timelineVisiblePosts;
+      const shouldClusterAtOneKm = scaleIndexRef.current === 1;
+      const shouldClusterAtCloseZoom = scaleIndexRef.current >= 2;
+      const activeRepresentativePoints = representativePoints.filter((point) => (
+        shouldClusterAtCloseZoom ? point.scaleMode === 'landmark' : point.scaleMode !== 'landmark'
+      ));
+      const anchorPoints = activeRepresentativePoints;
+      const visiblePoints = isFiveKmScale
+        ? anchorPoints
+        : timelineVisiblePosts.filter((post) => !activeRepresentativePoints.some((representativePoint) => (
+            haversineDistanceMeters(representativePoint.coords, post.coords)
+              <= getDisplayRadiusMeters(representativePoint, scaleIndexRef.current, targetRadiusMeters)
+          )));
 
       const representativeCircleGeoJson = {
         type: 'FeatureCollection',
-        features: representativePoints.map((point) => {
-        const stats = getRepresentativeEmotionStats(point, timelineVisiblePosts, targetRadiusMeters);
+        features: activeRepresentativePoints.map((point) => {
+        const pointRadiusMeters = getDisplayRadiusMeters(point, scaleIndexRef.current, targetRadiusMeters);
+        const stats = getRepresentativeEmotionStats(point, timelineVisiblePosts, pointRadiusMeters);
         const emotion = stats?.emotion || (point.emotion === 'other_plusN' ? '楽しい' : point.emotion || '楽しい');
         const radiusPixels = metersToPixelsAtZoom(
-          getDisplayRadiusMeters(point, scaleIndexRef.current, targetRadiusMeters),
+          pointRadiusMeters,
           centerLat,
           currentZoom
         );
@@ -1314,6 +1426,7 @@ function MapPanel({ onLogout, user }) {
               intensity: stats ? getRepresentativeEmotionOpacity(stats.share) : 0.32,
               fade: 1,
               radius: Math.max(26, radiusPixels),
+              radiusMeters: pointRadiusMeters,
             },
           };
         }),
@@ -1355,22 +1468,28 @@ function MapPanel({ onLogout, user }) {
         }
       }
       representativeCircleClickHandler = (event) => {
+        if (mapPlaceSelectionModeRef.current) return;
         const feature = event.features?.[0];
         if (!feature) return;
         const coordinates = feature.geometry?.coordinates;
         const placeName = feature.properties?.name;
+        const radiusMeters = Number(feature.properties?.radiusMeters) || undefined;
         if (!coordinates || !placeName) return;
-        setSelectedPlace(buildPlaceData(placeName, coordinates));
+        setSelectedPlace(buildPlaceData(placeName, coordinates, radiusMeters));
       };
+      representativeCircleMouseEnterHandler = () => { map.getCanvas().style.cursor = 'pointer'; };
+      representativeCircleMouseLeaveHandler = () => { map.getCanvas().style.cursor = ''; };
       map.on('click', 'representative-emotion-layer', representativeCircleClickHandler);
+      map.on('mouseenter', 'representative-emotion-layer', representativeCircleMouseEnterHandler);
+      map.on('mouseleave', 'representative-emotion-layer', representativeCircleMouseLeaveHandler);
 
-      const shouldClusterAtOneKm = scaleIndexRef.current === 1;
-      const shouldClusterAtCloseZoom = scaleIndexRef.current >= 2;
       const shouldRenderBaselineCircles = true;
       const fiveKmDisplayPoints = isFiveKmScale
         ? anchorPoints.map((point) => ({
             ...point,
-            clusterPoints: allVisiblePoints.filter((candidate) => haversineDistanceMeters(point.coords, candidate.coords) <= targetRadiusMeters),
+            clusterPoints: timelineVisiblePosts.filter((candidate) => (
+              haversineDistanceMeters(point.coords, candidate.coords) <= targetRadiusMeters
+            )),
             emotion: getDominantEmotionLabel(point, timelineVisiblePosts, targetRadiusMeters),
           }))
         : [];
@@ -1385,7 +1504,7 @@ function MapPanel({ onLogout, user }) {
         features: aggregatedVisiblePoints.filter((point) => !point.isRepresentative).map((point) => {
           const pointRadiusMeters = getDisplayRadiusMeters(point, scaleIndexRef.current, targetRadiusMeters);
           const sourcePoints = isFiveKmScale
-            ? allVisiblePoints
+            ? timelineVisiblePosts
             : (shouldClusterAtOneKm || shouldClusterAtCloseZoom) && point.clusterPoints && point.clusterPoints.length > 1
               ? point.clusterPoints
               : [point];
@@ -1449,18 +1568,19 @@ function MapPanel({ onLogout, user }) {
             'circle-radius': ['get', 'radius'],
             'circle-color': ['get', 'color'],
             'circle-opacity': [
-              '*',
-              [
-                'case',
-                ['has', 'intensity'],
-                ['get', 'intensity'],
-                ['interpolate', ['linear'], ['zoom'], 8, 0.22, 11, 0.3, 14, 0.38],
-              ],
-              ['coalesce', ['get', 'fade'], 1],
+              'interpolate',
+              ['linear'],
+              ['zoom'],
+              8,
+              ['*', ['case', ['has', 'intensity'], ['get', 'intensity'], 0.1], ['coalesce', ['get', 'fade'], 1]],
+              11,
+              ['*', ['case', ['has', 'intensity'], ['get', 'intensity'], 0.14], ['coalesce', ['get', 'fade'], 1]],
+              14,
+              ['*', ['case', ['has', 'intensity'], ['get', 'intensity'], 0.18], ['coalesce', ['get', 'fade'], 1]],
             ],
             'circle-stroke-color': ['get', 'color'],
-            'circle-stroke-opacity': 0.9,
-            'circle-stroke-width': 2,
+            'circle-stroke-opacity': 0.4,
+            'circle-stroke-width': 1,
           },
         };
 
@@ -1491,18 +1611,27 @@ function MapPanel({ onLogout, user }) {
       }
 
       const postMarkerPoints = (shouldClusterAtOneKm || shouldClusterAtCloseZoom ? aggregatedVisiblePoints : visiblePoints)
-        .filter((point) => !representativePoints.some((representativePoint) => (
-          haversineDistanceMeters(representativePoint.coords, point.coords) <= targetRadiusMeters
+        .filter((point) => !activeRepresentativePoints.some((representativePoint) => (
+          haversineDistanceMeters(representativePoint.coords, point.coords)
+            <= getDisplayRadiusMeters(representativePoint, scaleIndexRef.current, targetRadiusMeters)
         )));
       const markerPoints = isFiveKmScale
         ? fiveKmDisplayPoints
         : [
             ...postMarkerPoints,
-            ...representativePoints.map((point) => ({
-              ...point,
-              isRepresentative: true,
-              emotion: getRepresentativeEmotionStats(point, timelineVisiblePosts, targetRadiusMeters)?.emotion || point.emotion,
-            })),
+            ...activeRepresentativePoints.map((point) => {
+              const pointRadiusMeters = getDisplayRadiusMeters(point, scaleIndexRef.current, targetRadiusMeters);
+              const clusterPoints = timelineVisiblePosts.filter((post) => (
+                haversineDistanceMeters(point.coords, post.coords) <= pointRadiusMeters
+              ));
+              const stats = getRepresentativeEmotionStats(point, clusterPoints, pointRadiusMeters);
+              return {
+                ...point,
+                isRepresentative: true,
+                clusterPoints,
+                emotion: stats?.emotion || point.emotion,
+              };
+            }),
           ];
       const markerEls = markerPoints.map((point) => {
         const pin = document.createElement('div');
@@ -1514,21 +1643,20 @@ function MapPanel({ onLogout, user }) {
         const clusterPoints = point.clusterPoints || [point];
         const markerRadiusMeters = getDisplayRadiusMeters(point, scaleIndexRef.current, targetRadiusMeters);
         const clusterEmotionGroups = [...new Set(clusterPoints.map((item) => normalizeEmotionToGroup(item.emotion || '楽しい')))].filter(Boolean);
-        const isMixedCluster = clusterPoints.length > 1 && clusterEmotionGroups.length > 1;
+        const isPostCluster = clusterPoints.length > 1;
         const representativeEmotion = point.isRepresentative
-          ? getRepresentativeEmotionStats(point, timelineVisiblePosts, targetRadiusMeters)?.emotion
+          ? getRepresentativeEmotionStats(point, timelineVisiblePosts, markerRadiusMeters)?.emotion
           : null;
         const markerEmotion = point.isRepresentative
           ? representativeEmotion || (point.emotion === 'other_plusN' ? '楽しい' : point.emotion || '楽しい')
-          : isMixedCluster ? 'other_plusN' : getDominantEmotionLabel(point, clusterPoints, markerRadiusMeters);
-        pin.title = `${point.name} - ${markerEmotion}`;
+          : isPostCluster ? 'other_plusN' : getDominantEmotionLabel(point, clusterPoints, markerRadiusMeters);
+        pin.title = `${point.name} - ${markerEmotion}${isPostCluster ? ` (${clusterPoints.length}件)` : ''}`;
 
         if (markerEmotion === 'other_plusN') {
           const mixedPin = document.createElement('div');
           mixedPin.className = 'emotion-pin-mixed';
 
           const emotionList = clusterEmotionGroups.slice(0, 4);
-          const remainingCount = Math.max(0, clusterPoints.length - emotionList.length);
 
           const strip = document.createElement('div');
           strip.className = 'emotion-pin-mixed-strip';
@@ -1547,7 +1675,7 @@ function MapPanel({ onLogout, user }) {
 
           const plusBadge = document.createElement('div');
           plusBadge.className = 'emotion-pin-plus';
-          plusBadge.textContent = remainingCount > 0 ? `+${remainingCount}` : '+N';
+          plusBadge.textContent = `${clusterPoints.length}`;
           mixedPin.append(strip, plusBadge);
           pin.appendChild(mixedPin);
         } else {
@@ -1562,7 +1690,13 @@ function MapPanel({ onLogout, user }) {
           event.preventDefault();
           event.stopPropagation();
           if (!point?.coords || !point?.name) return;
-          setSelectedPlace(buildPlaceData(point.name, point.coords));
+          setSelectedPlace(
+            buildPlaceData(
+              point.name,
+              point.coords,
+              point.isRepresentative ? markerRadiusMeters : undefined
+            )
+          );
         });
 
         const marker = new window.mapboxgl.Marker({
@@ -1638,6 +1772,8 @@ function MapPanel({ onLogout, user }) {
       }
       if (representativeCircleClickHandler && map.getLayer('representative-emotion-layer')) {
         map.off('click', 'representative-emotion-layer', representativeCircleClickHandler);
+        map.off('mouseenter', 'representative-emotion-layer', representativeCircleMouseEnterHandler);
+        map.off('mouseleave', 'representative-emotion-layer', representativeCircleMouseLeaveHandler);
       }
     };
   }, [timelineVisiblePosts, representativePoints]);
@@ -1693,6 +1829,10 @@ function MapPanel({ onLogout, user }) {
         map.scrollZoom.disable();
         map.doubleClickZoom.disable();
         mapRef.current = map;
+        map.addControl(
+          new window.mapboxgl.ScaleControl({ maxWidth: 120, unit: 'metric' }),
+          'bottom-left'
+        );
 
         requestAnimationFrame(() => {
           map.resize();
@@ -1708,6 +1848,12 @@ function MapPanel({ onLogout, user }) {
         });
 
         map.on('idle', () => {
+          if (map.isStyleLoaded && map.isStyleLoaded()) {
+            updateDynamicRepresentativePoints(map);
+          }
+        });
+
+        map.on('moveend', () => {
           if (map.isStyleLoaded && map.isStyleLoaded()) {
             updateDynamicRepresentativePoints(map);
           }
@@ -2136,9 +2282,14 @@ function MapPanel({ onLogout, user }) {
         resolvedPlaceName = geocoded.placeName || typedPlaceName;
 
         if (mapRef.current) {
+          const targetZoom = Math.max(mapRef.current.getZoom(), scaleSteps[2].zoom);
+          if (scaleIndexRef.current < 2) {
+            setScaleIndex(2);
+            scaleIndexRef.current = 2;
+          }
           mapRef.current.flyTo({
             center: coordinates,
-            zoom: Math.max(mapRef.current.getZoom(), scaleSteps[2].zoom),
+            zoom: targetZoom,
             duration: 600,
             essential: true,
           });
@@ -2178,11 +2329,11 @@ function MapPanel({ onLogout, user }) {
     try {
       const createResponse = await fetch('/api/posts', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          username: 'tester',
           emotion: selectedEmotionData.value,
           lat: coordinates[1],
           lng: coordinates[0],
@@ -2201,6 +2352,10 @@ function MapPanel({ onLogout, user }) {
       }
 
       savedPost = createData.post;
+      setMyPosts((current) => [
+        toMyPostViewModel(savedPost),
+        ...current.filter((item) => String(item.id) !== String(savedPost.id)),
+      ]);
     } catch (error) {
       setStatus(error?.message || '投稿の保存に失敗しました');
       setStatusType('error');
@@ -2336,6 +2491,45 @@ function MapPanel({ onLogout, user }) {
 
   const displayAnalysisRankingRows = analysisRankingRows;
 
+  async function handleDeleteMyPost(post) {
+    if (!window.confirm('この投稿を削除しますか？')) return;
+    setMyPostsError('');
+    try {
+      const response = await fetch(`/api/posts/${post.id}`, {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data?.status !== 'ok') {
+        throw new Error(data?.message || '投稿を削除できませんでした');
+      }
+      setMyPosts((current) => current.filter((item) => String(item.id) !== String(post.id)));
+    } catch (error) {
+      setMyPostsError(error?.message || '投稿を削除できませんでした');
+    }
+  }
+
+  async function handleSaveMyPostEdit({ emotion, comment }) {
+    if (!editingPost) return;
+    const response = await fetch(`/api/posts/${editingPost.id}`, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ emotion, comment }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data?.status !== 'ok' || !data?.post) {
+      throw new Error(data?.message || '投稿を更新できませんでした');
+    }
+
+    const updatedPost = toMyPostViewModel(data.post);
+    setMyPosts((current) => current.map((item) => (
+      String(item.id) === String(updatedPost.id) ? updatedPost : item
+    )));
+    setEditingPost(null);
+    setActiveTab('myposts');
+  }
+
 
   if (mapLoadError) {
     return (
@@ -2391,12 +2585,22 @@ function MapPanel({ onLogout, user }) {
 
         <div className="topbar-right">
           <div className="user-badge">2</div>
-          <div className="user-name">山田花子</div>
+          <div className="user-name">{user?.username || 'ユーザー'}</div>
             <button type="button" className="logout-button" onClick={onLogout}>ログアウト</button>
         </div>
       </header>
 
-      {activeTab === 'search' ? (
+      {activeTab === 'edit' && editingPost ? (
+        <MyPostEditView
+          post={editingPost}
+          emotionOptions={emotionOptions}
+          onCancel={() => {
+            setEditingPost(null);
+            setActiveTab('myposts');
+          }}
+          onSave={handleSaveMyPostEdit}
+        />
+      ) : activeTab === 'search' ? (
         <SearchTabView
           emotionOptions={emotionOptions}
           keyword={searchKeyword}
@@ -2435,8 +2639,15 @@ function MapPanel({ onLogout, user }) {
       ) : activeTab === 'myposts' ? (
         <MyPostsView
           myPosts={myPosts}
+          loading={myPostsLoading}
+          error={myPostsError}
           mypostSort={mypostSort}
           setMypostSort={setMypostSort}
+          onEdit={(post) => {
+            setEditingPost(post);
+            setActiveTab('edit');
+          }}
+          onDelete={handleDeleteMyPost}
         />
       ) : (
         <>

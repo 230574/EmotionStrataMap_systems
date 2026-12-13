@@ -8,10 +8,13 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface PostRepository extends JpaRepository<Post, Long> {
     List<Post> findByDeletedFalseOrderByCreatedAtDesc();
+    List<Post> findByUser_UsernameAndDeletedFalseOrderByCreatedAtDesc(String username);
+    Optional<Post> findByIdAndUser_UsernameAndDeletedFalse(Long id, String username);
     List<Post> findByEmotion_Id(Long emotionId);
 
     @Modifying

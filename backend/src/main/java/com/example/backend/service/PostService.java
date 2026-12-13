@@ -134,11 +134,45 @@ public class PostService {
         return postRepository.findByDeletedFalseOrderByCreatedAtDesc();
     }
 
+    public List<Post> findVisibleByUsername(String username) {
+        return postRepository.findByUser_UsernameAndDeletedFalseOrderByCreatedAtDesc(username);
+    }
+
+    @Transactional
+    public Post updatePost(Long postId, String username, String emotionName, String comment) {
+        Post post = findOwnedPost(postId, username);
+        if (emotionName == null || emotionName.isBlank()) {
+            throw new IllegalArgumentException("emotion is required");
+        }
+
+        String normalizedComment = comment == null ? "" : comment.trim();
+        if (normalizedComment.length() > 200) {
+            throw new IllegalArgumentException("comment must be 200 characters or fewer");
+        }
+
+        post.setEmotion(resolveEmotion(emotionName));
+        post.setComment(normalizedComment);
+        return postRepository.save(post);
+    }
+
+    @Transactional
+    public void deletePost(Long postId, String username) {
+        Post post = findOwnedPost(postId, username);
+        post.setDeleted(true);
+        postRepository.save(post);
+    }
+
+    // Kept for existing service-level callers; HTTP deletion always checks the owner.
     @Transactional
     public void deletePost(Long postId) {
         Post post = postRepository.findById(postId)
                 .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
         post.setDeleted(true);
         postRepository.save(post);
+    }
+
+    private Post findOwnedPost(Long postId, String username) {
+        return postRepository.findByIdAndUser_UsernameAndDeletedFalse(postId, username)
+                .orElseThrow(() -> new IllegalArgumentException("Post not found: " + postId));
     }
 }

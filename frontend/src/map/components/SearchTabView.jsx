@@ -28,7 +28,6 @@ function SearchTabView({
       <aside className="search-filter-panel">
         <div className="search-filter-header">
           <div className="filter-title">検索条件</div>
-          <div className="filter-count-box">{selectedEmotionValues.length}</div>
         </div>
 
         <div className="filter-group">

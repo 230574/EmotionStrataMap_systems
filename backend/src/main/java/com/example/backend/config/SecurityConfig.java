@@ -3,6 +3,7 @@ package com.example.backend.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 
@@ -23,13 +24,13 @@ public class SecurityConfig {
                 "/api/login",
                 "/api/logout",
                 "/api/me",
-                "/api/posts",
                 "/api/posts/search",
                 "/api/emotion-summary",
                 "/api/time-series",
                 "/api/analysis/**",
                 "/api/representative-places"
             ).permitAll()
+            .requestMatchers(HttpMethod.GET, "/api/posts").permitAll()
             .anyRequest().authenticated()
 
             )

@@ -1,27 +1,33 @@
-function MyPostsView({ myPosts, mypostSort, setMypostSort }) {
+function MyPostsView({ myPosts, loading, error, mypostSort, setMypostSort, onEdit, onDelete }) {
+  const sortedPosts = [...myPosts].sort((left, right) => {
+    const leftTime = new Date(left.createdAt || 0).getTime();
+    const rightTime = new Date(right.createdAt || 0).getTime();
+    return mypostSort === '古い順' ? leftTime - rightTime : rightTime - leftTime;
+  });
+
   return (
     <div className="my-posts-page">
       <div className="my-posts-header">
         <div className="my-posts-title-wrap">
           <div className="my-posts-title">マイ投稿</div>
-          <div className="my-posts-subtitle">自分が投稿した投稿は以下の通りです</div>
+          <div className="my-posts-subtitle">自分が投稿したコメントを表示しています</div>
         </div>
 
         <div className="my-posts-actions">
-          <div className="mini-count-box">5</div>
-          <div className="mini-count-box">6</div>
-          <div className="mini-count-box">3</div>
+          <div className="mini-count-box">投稿数 {myPosts.length}</div>
           <select
             value={mypostSort}
             onChange={(event) => setMypostSort(event.target.value)}
             className="myposts-sort"
+            aria-label="投稿の並び順"
           >
-            <option>すべての投稿</option>
-            <option>新しい順</option>
-            <option>古い順</option>
+            <option value="新しい順">新しい順</option>
+            <option value="古い順">古い順</option>
           </select>
         </div>
       </div>
+
+      {error && <p className="form-message" role="alert">{error}</p>}
 
       <div className="myposts-table-shell">
         <table className="myposts-table">
@@ -35,7 +41,13 @@ function MyPostsView({ myPosts, mypostSort, setMypostSort }) {
             </tr>
           </thead>
           <tbody>
-            {myPosts.map((item) => (
+            {loading ? (
+              <tr><td colSpan={5}>投稿を読み込み中...</td></tr>
+            ) : error ? (
+              <tr><td colSpan={5}>投稿を表示できません</td></tr>
+            ) : sortedPosts.length === 0 ? (
+              <tr><td colSpan={5}>まだ投稿はありません</td></tr>
+            ) : sortedPosts.map((item) => (
               <tr key={item.id}>
                 <td>
                   <span className="emotion-pill" style={{ background: item.color }}>
@@ -43,26 +55,22 @@ function MyPostsView({ myPosts, mypostSort, setMypostSort }) {
                   </span>
                 </td>
                 <td>{item.place}</td>
-                <td>{item.comment}</td>
+                <td>{item.comment || 'コメントなし'}</td>
                 <td>{item.date}</td>
                 <td>
                   <div className="row-actions">
-                    <button type="button" className="action-button edit-button">編集</button>
-                    <button type="button" className="action-button delete-button">削除</button>
+                    <button type="button" className="action-button edit-button" onClick={() => onEdit(item)}>
+                      編集
+                    </button>
+                    <button type="button" className="action-button delete-button" onClick={() => onDelete(item)}>
+                      削除
+                    </button>
                   </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
-
-      <div className="myposts-pagination">
-        <button type="button" className="pager-button">‹</button>
-        <button type="button" className="pager-button active">1</button>
-        <button type="button" className="pager-button">2</button>
-        <button type="button" className="pager-button">3</button>
-        <button type="button" className="pager-button">10</button>
       </div>
     </div>
   );

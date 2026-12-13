@@ -96,6 +96,11 @@ function AreaAnalysisView({
   const xStep = trendDataset.labels.length > 1 ? plotWidth / (trendDataset.labels.length - 1) : 0;
 
   const emotionColorMap = Object.fromEntries(areaEmotionOptions.map((item) => [item.label, item.color]));
+  const emotionColorAliases = {
+    '不安・心配': emotionColorMap['不安'] || '#9f7aea',
+    '悲しい・寂しい': emotionColorMap['悲しい'] || '#60a5fa',
+  };
+  const getEmotionColor = (label) => emotionColorAliases[label] || emotionColorMap[label] || '#cbd5e1';
 
   const trendLines = (trendDataset.series || []).map((item) => {
     const points = item.values.map((value, index) => {
@@ -106,7 +111,7 @@ function AreaAnalysisView({
 
     return {
       label: item.label,
-      color: emotionColorMap[item.label] || '#64748b',
+      color: getEmotionColor(item.label),
       points: points.join(' '),
       latest: item.values[item.values.length - 1] ?? 0,
     };
@@ -162,7 +167,6 @@ function AreaAnalysisView({
                   ))}
                 </select>
               ) : null}
-              <div className="panel-count">{analysisRankingRows.length}</div>
             </div>
           </div>
 
@@ -287,7 +291,7 @@ function AreaAnalysisView({
           <div className="emotion-breakdown">
             {sortedBreakdown
               .map(([label, value]) => {
-                const color = areaEmotionOptions.find((item) => item.label === label)?.color || '#cbd5e1';
+                const color = getEmotionColor(label);
 
                 return (
                   <div key={`${selectedRegion}-breakdown-${label}`} className="breakdown-row">
@@ -306,7 +310,7 @@ function AreaAnalysisView({
 
           <div className="emotion-tag-row">
             {sortedBreakdown.map(([label, value]) => (
-              <div key={`${selectedRegion}-tag-${label}`} className="emotion-tag" style={{ background: areaEmotionOptions.find((item) => item.label === label)?.color || '#cbd5e1' }}>
+              <div key={`${selectedRegion}-tag-${label}`} className="emotion-tag" style={{ background: getEmotionColor(label) }}>
                 {label} {value}%
               </div>
             ))}
