@@ -21,7 +21,7 @@ class AuthServiceTest {
 
     @Test
     void register_shouldCreateUserWithHashedPassword() {
-        User user = authService.register("alice", "password123");
+        User user = authService.register("alice", "Alice", "alice@example.com", "password123");
 
         assertThat(user.getId()).isNotNull();
         assertThat(user.getUsername()).isEqualTo("alice");
@@ -31,7 +31,7 @@ class AuthServiceTest {
 
     @Test
     void login_shouldAuthenticateValidUser() {
-        authService.register("bob", "secret456");
+        authService.register("bob", "Bob", "bob@example.com", "secret456");
 
         User loginUser = authService.login("bob", "secret456");
         assertThat(loginUser).isNotNull();

@@ -4,6 +4,7 @@ import BrandPanel from './components/BrandPanel'
 import LoginScreen from './components/LoginScreen'
 import RegisterScreen from './components/RegisterScreen'
 import MapPanel from './MapPanel'
+import AdminDashboard from './components/AdminDashboard'
 
 function App() {
   const [screen, setScreen] = useState('login')
@@ -47,20 +48,7 @@ function App() {
     if (!isAdmin) {
       return <MapPanel onLogout={logout} user={user} />
     }
-
-    return (
-      <main className="auth-page">
-        <section className="auth-card success-card">
-          <BrandPanel />
-          <div className="form-content success-content">
-            <p className="form-kicker">ログイン成功</p>
-            <h2>{isAdmin ? '投稿管理画面へ移動できます' : 'マップ画面へ移動できます'}</h2>
-            <p>{user.nickname || user.username}さん、ログインしました。</p>
-            <button className="secondary-button" type="button" onClick={logout}>ログアウト</button>
-          </div>
-        </section>
-      </main>
-    )
+    return <AdminDashboard user={user} onLogout={logout} />
   }
 
   return (

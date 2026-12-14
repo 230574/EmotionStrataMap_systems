@@ -14,6 +14,12 @@ public class User {
     @Column(nullable = false, unique = true, length = 40)
     private String username;
 
+    @Column(name = "nickname", nullable = false, length = 40)
+    private String nickname;
+
+    @Column(nullable = false, unique = true, length = 255)
+    private String email;
+
     @Column(nullable = false, length = 255)
     private String passwordHash;
 
@@ -25,6 +31,19 @@ public class User {
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt = Instant.now();
+
+    @PrePersist
+    private void initializeUpdatedAt() {
+        updatedAt = Instant.now();
+    }
+
+    @PreUpdate
+    private void refreshUpdatedAt() {
+        updatedAt = Instant.now();
+    }
 
     public Long getId() {
         return id;
@@ -41,6 +60,11 @@ public class User {
     public void setUsername(String username) {
         this.username = username;
     }
+
+    public String getNickname() { return nickname; }
+    public void setNickname(String nickname) { this.nickname = nickname; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
 
     public String getPasswordHash() {
         return passwordHash;

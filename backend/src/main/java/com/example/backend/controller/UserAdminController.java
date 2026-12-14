@@ -24,10 +24,24 @@ public class UserAdminController {
         response.put("users", userAdminService.findAll().stream().map(user -> Map.of(
                 "id", user.getId(),
                 "username", user.getUsername(),
+                "nickname", user.getNickname() == null ? user.getUsername() : user.getNickname(),
+                "email", user.getEmail() == null ? "" : user.getEmail(),
                 "role", user.getRole(),
                 "deleted", user.isDeleted()
         )));
         return ResponseEntity.ok(response);
+    }
+
+    @PutMapping("/users/{userId}/status")
+    public ResponseEntity<Map<String, Object>> updateUserStatus(@PathVariable Long userId,
+            @RequestBody Map<String, Object> payload) {
+        try {
+            boolean suspended = Boolean.parseBoolean(String.valueOf(payload.get("suspended")));
+            userAdminService.setSuspended(userId, suspended);
+            return ResponseEntity.ok(Map.of("status", "ok", "suspended", suspended));
+        } catch (Exception ex) {
+            return ResponseEntity.badRequest().body(Map.of("status", "error", "message", ex.getMessage()));
+        }
     }
 
     @DeleteMapping("/users/{userId}")

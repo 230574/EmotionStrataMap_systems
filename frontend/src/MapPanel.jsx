@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import './MapPanel.css';
 import AreaAnalysisView from './map/components/AreaAnalysisView';
 import MyPostsView from './map/components/MyPostsView';
 import MyPostEditView from './map/components/MyPostEditView';
@@ -37,20 +38,59 @@ function getJstHour(value) {
 }
 
 const emotionColorMap = {
-  楽しい: '#facc15',
-  喜び: '#22c55e',
-  '不安・心配': '#a855f7',
-  '怖い・恐怖': '#ef4444',
-  '悲しい・寂しい': '#3b82f6',
+  happy: '#facc15',
+  joy: '#22c55e',
+  worry: '#a855f7',
+  fear: '#ef4444',
+  sad: '#3b82f6',
 };
 const emotionOptions = [
-  { label: '楽しい', value: 'happy', color: emotionColorMap['楽しい'] },
-  { label: '喜び', value: 'joy', color: emotionColorMap['喜び'] },
-  { label: '不安・心配', value: 'worry', color: emotionColorMap['不安・心配'] },
-  { label: '怖い・恐怖', value: 'fear', color: emotionColorMap['怖い・恐怖'] },
-  { label: '悲しい・寂しい', value: 'sad', color: emotionColorMap['悲しい・寂しい'] },
+  { label: '楽しい', value: 'happy', color: emotionColorMap.happy },
+  { label: '喜び', value: 'joy', color: emotionColorMap.joy },
+  { label: '不安・心配', value: 'worry', color: emotionColorMap.worry },
+  { label: '怖い・恐怖', value: 'fear', color: emotionColorMap.fear },
+  { label: '悲しい・寂しい', value: 'sad', color: emotionColorMap.sad },
 ];
 const emotionLabelByValue = Object.fromEntries(emotionOptions.map((item) => [item.value, item.label]));
+
+async function findCommonsPhoto(latitude, longitude, radiusMeters, signal) {
+  const radius = Math.min(10000, Math.max(10, Math.round(radiusMeters || 1500)));
+  const params = new URLSearchParams({
+    action: 'query',
+    generator: 'geosearch',
+    ggscoord: `${latitude}|${longitude}`,
+    ggsradius: String(radius),
+    ggsnamespace: '6',
+    ggsprimary: 'all',
+    ggslimit: '50',
+    prop: 'imageinfo',
+    iiprop: 'url|extmetadata',
+    iiurlwidth: '1000',
+    format: 'json',
+    origin: '*',
+  });
+  const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, { signal });
+  if (!response.ok) throw new Error('Commons request failed');
+  const data = await response.json();
+  const pages = Object.values(data.query?.pages || {});
+  for (const page of pages) {
+    const image = page.imageinfo?.[0];
+    if (!image?.thumburl && !image?.url) continue;
+    const metadata = image.extmetadata || {};
+    const plainText = (value) => value
+      ? new DOMParser().parseFromString(value, 'text/html').body.textContent.trim()
+      : '';
+    const artist = plainText(metadata.Artist?.value);
+    const license = plainText(metadata.LicenseShortName?.value);
+    return {
+      photo: image.thumburl || image.url,
+      photoCredit: [artist, license].filter(Boolean).join(' · '),
+      photoUrl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(page.title.replaceAll(' ', '_'))}`,
+    };
+  }
+  return null;
+}
+
 const emotionOptionByLabel = Object.fromEntries(emotionOptions.map((item) => [item.label, item]));
 const areaEmotionOptions = [
   { label: '楽しい', value: 'happy', color: '#f4c95d' },
@@ -236,12 +276,12 @@ function getCircleComments(point, fallbackEmotion = '楽しい') {
 }
 
 function resolveEmotionColor(label) {
-  if (label === '不安') return emotionColorMap['不安・心配'];
-  if (label === '怒り') return emotionColorMap['怖い・恐怖'];
-  if (label === '悲しい') return emotionColorMap['悲しい・寂しい'];
-  if (label === '安心') return emotionColorMap['楽しい'];
-  if (label === 'other_plusN') return emotionColorMap['楽しい'];
-  return emotionColorMap[label] ?? emotionColorMap['楽しい'];
+  const matchedEmotion = emotionOptions.find((emotion) => emotion.label === label);
+  if (matchedEmotion) return emotionColorMap[matchedEmotion.value];
+  if (label === '不安') return emotionColorMap.worry;
+  if (label === '怒り') return emotionColorMap.fear;
+  if (label === '悲しい') return emotionColorMap.sad;
+  return emotionColorMap.happy;
 }
 
 function haversineDistanceMeters(a, b) {
@@ -834,6 +874,9 @@ function MapPanel({ onLogout, user }) {
   const [status, setStatus] = useState('');
   const [statusType, setStatusType] = useState('');
   const [isPosting, setIsPosting] = useState(false);
+  const [isSubmittingPost, setIsSubmittingPost] = useState(false);
+  const [postFeedback, setPostFeedback] = useState('');
+  const [postFeedbackType, setPostFeedbackType] = useState('error');
   const [selectedEmotion, setSelectedEmotion] = useState('');
   const [selectedTimePeriod, setSelectedTimePeriod] = useState('全時間帯');
   const [timelineTimePeriod, setTimelineTimePeriod] = useState('全時間帯');
@@ -1326,6 +1369,25 @@ function MapPanel({ onLogout, user }) {
       comments,
     };
   };
+
+  useEffect(() => {
+    const latitude = selectedPlace?.coords?.[1];
+    const longitude = selectedPlace?.coords?.[0];
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return undefined;
+    const controller = new AbortController();
+    findCommonsPhoto(latitude, longitude, getRadiusForScaleIndex(scaleIndex), controller.signal)
+      .then((photoData) => {
+        if (!photoData) return;
+        setSelectedPlace((current) => {
+          if (!current || current.coords?.[0] !== longitude || current.coords?.[1] !== latitude) return current;
+          return { ...current, ...photoData };
+        });
+      })
+      .catch((error) => {
+        if (error.name !== 'AbortError') console.warn('Could not load a nearby Commons photo:', error);
+      });
+    return () => controller.abort();
+  }, [selectedPlace?.coords?.[0], selectedPlace?.coords?.[1], scaleIndex]);
 
   useEffect(() => {
     scaleIndexRef.current = scaleIndex;
@@ -2250,16 +2312,22 @@ function MapPanel({ onLogout, user }) {
   };
 
   const handleSubmitPost = async () => {
+    if (isSubmittingPost) return;
+    setPostFeedback('');
     const typedPlaceName = postPlaceName.trim();
     const targetPlaceName = (typedPlaceName || selectedPlace?.name || '').trim();
 
     if (!targetPlaceName) {
+      setPostFeedback('\u5834\u6240\u3092\u9078\u3076\u304b\u3001\u5834\u6240\u540d\u3092\u5165\u529b\u3057\u3066\u304f\u3060\u3055\u3044\u3002');
+      setPostFeedbackType('error');
       setStatus('投稿する場所名を入力してください');
       setStatusType('error');
       return;
     }
 
     if (!selectedEmotion) {
+      setPostFeedback('\u6295\u7a3f\u3059\u308b\u611f\u60c5\u3092\u9078\u629e\u3057\u3066\u304f\u3060\u3055\u3044\u3002');
+      setPostFeedbackType('error');
       setStatus('感情を選択してください');
       setStatusType('error');
       return;
@@ -2267,6 +2335,8 @@ function MapPanel({ onLogout, user }) {
 
     const selectedEmotionData = emotionOptions.find((item) => item.value === selectedEmotion);
     if (!selectedEmotionData) {
+      setPostFeedback('\u611f\u60c5\u3092\u9078\u3073\u76f4\u3057\u3066\u304f\u3060\u3055\u3044\u3002');
+      setPostFeedbackType('error');
       setStatus('選択した感情が見つかりません');
       setStatusType('error');
       return;
@@ -2275,6 +2345,7 @@ function MapPanel({ onLogout, user }) {
     let resolvedPlaceName = targetPlaceName;
     let coordinates = selectedPlace?.coords || null;
 
+    setIsSubmittingPost(true);
     try {
       if (typedPlaceName) {
         const geocoded = await findPlaceCoordinatesByMapboxSearch(typedPlaceName);
@@ -2305,8 +2376,11 @@ function MapPanel({ onLogout, user }) {
       }
     } catch (error) {
       const message = error?.message || 'その場所は地図上に存在しません。正しい場所名を入力してください';
+      setPostFeedback(message);
+      setPostFeedbackType('error');
       setStatus(message);
       setStatusType('error');
+      setIsSubmittingPost(false);
       return;
     }
 
@@ -2357,8 +2431,12 @@ function MapPanel({ onLogout, user }) {
         ...current.filter((item) => String(item.id) !== String(savedPost.id)),
       ]);
     } catch (error) {
-      setStatus(error?.message || '投稿の保存に失敗しました');
+      const message = error?.message || '投稿の保存に失敗しました';
+      setPostFeedback(message);
+      setPostFeedbackType('error');
+      setStatus(message);
       setStatusType('error');
+      setIsSubmittingPost(false);
       return;
     }
 
@@ -2436,6 +2514,9 @@ function MapPanel({ onLogout, user }) {
 
     setStatus(`${placeNameForCard}に${selectedEmotionData.label}の投稿を追加しました`);
     setStatusType('success');
+    setPostFeedback('\u6295\u7a3f\u3057\u307e\u3057\u305f\u3002');
+    setPostFeedbackType('success');
+    setIsSubmittingPost(false);
   };
 
   const normalizedRegionKey = (selectedRegion || '東京都').trim();
@@ -2523,9 +2604,22 @@ function MapPanel({ onLogout, user }) {
     }
 
     const updatedPost = toMyPostViewModel(data.post);
+    const updatedEmotionLabel = emotionLabelByValue[data.post.emotion] || data.post.emotion;
+    const updatedEmotionOption = emotionOptionByLabel[updatedEmotionLabel];
     setMyPosts((current) => current.map((item) => (
       String(item.id) === String(updatedPost.id) ? updatedPost : item
     )));
+    setPostedEmotionPoints((current) => current.map((point) => {
+      if (String(point.id) !== String(data.post.id)) return point;
+      return {
+        ...point,
+        emotion: updatedEmotionLabel,
+        color: updatedEmotionOption?.color || point.color,
+        comments: (point.comments || []).map((comment, index) => index === 0
+          ? { ...comment, emotion: updatedEmotionLabel, text: data.post.comment || '' }
+          : comment),
+      };
+    }));
     setEditingPost(null);
     setActiveTab('myposts');
   }
@@ -2585,7 +2679,7 @@ function MapPanel({ onLogout, user }) {
 
         <div className="topbar-right">
           <div className="user-badge">2</div>
-          <div className="user-name">{user?.username || 'ユーザー'}</div>
+          <div className="user-name">{user?.nickname || user?.username || 'ユーザー'}</div>
             <button type="button" className="logout-button" onClick={onLogout}>ログアウト</button>
         </div>
       </header>
@@ -2730,13 +2824,14 @@ function MapPanel({ onLogout, user }) {
                   maxLength={200}
                 />
 
+                {postFeedback && <div className={`post-feedback ${postFeedbackType}`} role="status" aria-live="polite">{postFeedback}</div>}
                 <div className="post-footer">
                   <span>{textareaText.length}/200</span>
                   <div className="post-actions">
                     <button type="button" className="cancel-button" onClick={closePostModal}>
                       キャンセル
                     </button>
-                    <button type="button" className="submit-button" onClick={handleSubmitPost}>
+                    <button type="button" className="submit-button" onClick={handleSubmitPost} disabled={isSubmittingPost}>
                       投稿する
                     </button>
                   </div>
@@ -2802,6 +2897,11 @@ function MapPanel({ onLogout, user }) {
               <div className="info-image-wrap">
                 <img src={selectedPlace.photo} alt={selectedPlace.name} className="info-image" />
               </div>
+              {selectedPlace.photoCredit && (
+                <a className="photo-credit" href={selectedPlace.photoUrl} target="_blank" rel="noreferrer">
+                  {selectedPlace.photoCredit} · Wikimedia Commons
+                </a>
+              )}
 
               <div className="info-section-title">この地域の感情</div>
               <div className="emotion-summary">

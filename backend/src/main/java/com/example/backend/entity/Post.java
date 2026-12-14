@@ -46,6 +46,14 @@ public class Post {
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt = Instant.now();
+
+    @PreUpdate
+    private void refreshUpdatedAt() {
+        updatedAt = Instant.now();
+    }
+
     public Long getId() {
         return id;
     }
@@ -127,6 +135,7 @@ public class Post {
         if (timePeriod == null || timePeriod.isBlank()) {
             timePeriod = "全時間帯";
         }
+        updatedAt = Instant.now();
     }
 
     public boolean isDeleted() {

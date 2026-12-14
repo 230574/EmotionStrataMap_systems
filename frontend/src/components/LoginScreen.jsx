@@ -38,9 +38,11 @@ export default function LoginScreen({ onShowRegister, onLoginSuccess, initialMes
       })
       const data = await response.json()
       if (!response.ok || data.status !== 'ok') {
-        setMessage(response.status === 400 || response.status === 401
-          ? 'ユーザー名またはパスワードが正しくありません。'
-          : 'ログインに失敗しました。時間をおいて再度お試しください。')
+        setMessage(data.message === 'アカウントがBANされています。'
+          ? data.message
+          : response.status === 400 || response.status === 401
+            ? 'ユーザー名またはパスワードが正しくありません。'
+            : 'ログインに失敗しました。時間をおいて再度お試しください。')
         return
       }
       onLoginSuccess(data)

@@ -1,3 +1,5 @@
+import DateInput from './DateInput'
+
 function SearchTabView({
   emotionOptions,
   keyword,
@@ -60,21 +62,7 @@ function SearchTabView({
 
         <div className="filter-group">
           <label className="filter-label">投稿期間</label>
-          <div className="date-row">
-            <input
-              type="date"
-              value={fromDate}
-              onChange={(event) => onFromDateChange(event.target.value)}
-              className="date-input"
-            />
-            <span>~</span>
-            <input
-              type="date"
-              value={toDate}
-              onChange={(event) => onToDateChange(event.target.value)}
-              className="date-input"
-            />
-          </div>
+          <div className="date-row"><DateInput value={fromDate} onChange={onFromDateChange} label="Start date" /><span>~</span><DateInput value={toDate} onChange={onToDateChange} label="End date" /></div>
         </div>
 
         <div className="filter-group">

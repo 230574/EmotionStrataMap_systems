@@ -99,16 +99,11 @@ public class PostService {
     }
 
     private User resolveUser(String username) {
-        String normalizedUsername = username == null || username.trim().isEmpty() ? "tester" : username.trim();
-        return userRepository.findByUsername(normalizedUsername)
-                .orElseGet(() -> {
-                    User user = new User();
-                    user.setUsername(normalizedUsername);
-                    user.setPasswordHash("temporary");
-                    user.setRole("USER");
-                    user.setDeleted(false);
-                    return userRepository.save(user);
-                });
+        if (username == null || username.isBlank()) {
+            throw new IllegalArgumentException("ログイン状態を確認して、もう一度ログインしてください。");
+        }
+        return userRepository.findByUsername(username.trim())
+                .orElseThrow(() -> new IllegalArgumentException("投稿者のアカウントが見つかりません。ログインし直してください。"));
     }
 
     private Emotion resolveEmotion(String emotionName) {

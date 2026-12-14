@@ -40,6 +40,8 @@ class PostServiceTest {
     void createPost_shouldPersistAndReturnSavedPost() {
         User user = new User();
         user.setUsername("tester");
+        user.setNickname("Tester");
+        user.setEmail("tester@example.com");
         user.setPasswordHash("hash");
         user.setRole("USER");
         userRepository.save(user);
@@ -51,7 +53,6 @@ class PostServiceTest {
         emotionRepository.save(emotion);
 
         ResponseEntity<Map<String, Object>> response = postController.createPost(Map.of(
-                "username", "tester",
                 "emotion", "happy",
                 "lat", 35.6895,
                 "lng", 139.6917,
@@ -60,7 +61,7 @@ class PostServiceTest {
                 "municipality", "Chiyoda",
                 "prefecture", "Tokyo",
                 "timePeriod", "夜"
-        ));
+        ), () -> "tester");
 
         assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
         @SuppressWarnings("unchecked")

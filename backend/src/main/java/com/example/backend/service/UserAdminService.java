@@ -17,7 +17,9 @@ public class UserAdminService {
     }
 
     public List<User> findAll() {
-        return userRepository.findAll();
+        return userRepository.findAll().stream()
+                .filter(user -> !"ADMIN".equalsIgnoreCase(user.getRole()))
+                .toList();
     }
 
     @Transactional
@@ -25,6 +27,17 @@ public class UserAdminService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userId));
         user.setDeleted(true);
+        userRepository.save(user);
+    }
+
+    @Transactional
+    public void setSuspended(Long userId, boolean suspended) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + userId));
+        if ("ADMIN".equalsIgnoreCase(user.getRole())) {
+            throw new IllegalArgumentException("管理者アカウントの状態は変更できません。");
+        }
+        user.setDeleted(suspended);
         userRepository.save(user);
     }
 }

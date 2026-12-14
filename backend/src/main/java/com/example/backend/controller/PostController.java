@@ -136,4 +136,14 @@ public class PostController {
             return ResponseEntity.badRequest().body(response);
         }
     }
+
+    @DeleteMapping("/admin/posts/{postId}")
+    public ResponseEntity<Map<String, Object>> adminDeletePost(@PathVariable Long postId) {
+        try {
+            postService.deletePost(postId);
+            return ResponseEntity.ok(Map.of("status", "ok", "message", "post deleted", "postId", postId));
+        } catch (Exception ex) {
+            return ResponseEntity.badRequest().body(Map.of("status", "error", "message", ex.getMessage()));
+        }
+    }
 }

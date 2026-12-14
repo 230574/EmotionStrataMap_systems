@@ -1,6 +1,7 @@
 package com.example.backend.controller;
 
 import com.example.backend.service.AuthService;
+import com.example.backend.repository.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -19,9 +20,11 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthService authService;
+    private final UserRepository userRepository;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, UserRepository userRepository) {
         this.authService = authService;
+        this.userRepository = userRepository;
     }
 
     @PostMapping("/register")
@@ -30,7 +33,9 @@ public class AuthController {
             String username = String.valueOf(payload.get("username"));
             String password = String.valueOf(payload.get("password"));
 
-            var user = authService.register(username, password);
+            String nickname = String.valueOf(payload.get("displayName"));
+            String email = String.valueOf(payload.get("email"));
+            var user = authService.register(username, nickname, email, password);
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("status", "ok");
@@ -38,6 +43,7 @@ public class AuthController {
             response.put("user", Map.of(
                     "id", user.getId(),
                     "username", user.getUsername(),
+                    "nickname", user.getNickname(),
                     "role", user.getRole()
             ));
             return ResponseEntity.ok(response);
@@ -73,6 +79,7 @@ public class AuthController {
             response.put("user", Map.of(
                     "id", user.getId(),
                     "username", user.getUsername(),
+                    "nickname", user.getNickname(),
                     "role", user.getRole()
             ));
             return ResponseEntity.ok(response);
@@ -91,8 +98,11 @@ public class AuthController {
                 || "anonymousUser".equals(authentication.getPrincipal())) {
             return ResponseEntity.status(401).body(Map.of("status", "unauthorized"));
         }
+        var user = userRepository.findByUsername(authentication.getName())
+                .orElseThrow(() -> new IllegalStateException("Authenticated user not found"));
         return ResponseEntity.ok(Map.of("user", Map.of(
-                "username", authentication.getName(),
+                "username", user.getUsername(),
+                "nickname", user.getNickname() == null ? user.getUsername() : user.getNickname(),
                 "role", authentication.getAuthorities().stream()
                         .map(authority -> authority.getAuthority().replaceFirst("^ROLE_", ""))
                         .findFirst().orElse("USER")
