@@ -70,6 +70,8 @@ public class AuthController {
             SecurityContext context = SecurityContextHolder.createEmptyContext();
             context.setAuthentication(authentication);
             SecurityContextHolder.setContext(context);
+            HttpSession existingSession = request.getSession(false);
+            if (existingSession != null) request.changeSessionId();
             HttpSession session = request.getSession(true);
             session.setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY, context);
 
@@ -87,7 +89,7 @@ public class AuthController {
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("status", "error");
             response.put("message", ex.getMessage());
-            return ResponseEntity.badRequest().body(response);
+            return ResponseEntity.status(ex instanceof AuthService.LoginLockedException ? 429 : 401).body(response);
         }
     }
 

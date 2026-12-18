@@ -7,12 +7,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 
-@Component
 public class ActiveUserFilter extends OncePerRequestFilter {
     private final UserRepository userRepository;
 
@@ -31,7 +29,9 @@ public class ActiveUserFilter extends OncePerRequestFilter {
             SecurityContextHolder.clearContext();
             var session = request.getSession(false);
             if (session != null) session.invalidate();
-            response.sendError(HttpServletResponse.SC_FORBIDDEN, "このアカウントは利用停止中です。");
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            response.setContentType("application/json");
+            response.getWriter().write("{\"status\":\"forbidden\",\"message\":\"Account is suspended\"}");
             return;
         }
         chain.doFilter(request, response);

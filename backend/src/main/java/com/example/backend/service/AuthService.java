@@ -6,9 +6,16 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.Instant;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class AuthService {
+
+    private static final int MAX_FAILED_ATTEMPTS = 5;
+    private static final long LOCK_MILLIS = 15 * 60 * 1000L;
+    private final ConcurrentHashMap<String, FailureState> loginFailures = new ConcurrentHashMap<>();
+    private record FailureState(int count, Instant lockedUntil) {}
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -43,17 +50,26 @@ public class AuthService {
     }
 
     public User login(String username, String rawPassword) {
-        User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new IllegalArgumentException("user not found"));
-
-        if (user.isDeleted()) {
-            throw new IllegalArgumentException("アカウントがBANされています。");
+        String key = username == null ? "" : username.trim().toLowerCase();
+        FailureState current = loginFailures.get(key);
+        if (current != null && current.lockedUntil() != null && current.lockedUntil().isAfter(Instant.now())) {
+            throw new LoginLockedException("Login is temporarily locked. Try again in 15 minutes.");
         }
-
-        if (!passwordEncoder.matches(rawPassword, user.getPasswordHash())) {
-            throw new IllegalArgumentException("invalid password");
+        User user = userRepository.findByUsername(username).orElse(null);
+        if (user == null || user.isDeleted()
+                || rawPassword == null || !passwordEncoder.matches(rawPassword, user.getPasswordHash())) {
+            loginFailures.compute(key, (ignored, state) -> {
+                int count = state == null || state.lockedUntil() != null ? 1 : state.count() + 1;
+                return new FailureState(count, count >= MAX_FAILED_ATTEMPTS
+                        ? Instant.now().plusMillis(LOCK_MILLIS) : null);
+            });
+            throw new IllegalArgumentException("\u30e6\u30fc\u30b6\u30fc\u540d\u307e\u305f\u306f\u30d1\u30b9\u30ef\u30fc\u30c9\u304c\u6b63\u3057\u304f\u3042\u308a\u307e\u305b\u3093");
         }
-
+        loginFailures.remove(key);
         return user;
+    }
+
+    public static class LoginLockedException extends RuntimeException {
+        public LoginLockedException(String message) { super(message); }
     }
 }

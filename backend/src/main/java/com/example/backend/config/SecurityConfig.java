@@ -7,12 +7,14 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import com.example.backend.repository.UserRepository;
+import org.springframework.http.HttpStatus;
 
 @Configuration
 public class SecurityConfig {
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, ActiveUserFilter activeUserFilter)
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, UserRepository userRepository)
             throws Exception {
 
         http
@@ -25,18 +27,24 @@ public class SecurityConfig {
                 "/api/login",
                 "/api/logout",
                 "/api/me",
-                "/api/posts/search",
-                "/api/emotion-summary",
-                "/api/time-series",
-                "/api/analysis/**",
-                "/api/representative-places"
+                "/error"
             ).permitAll()
-            .requestMatchers(HttpMethod.GET, "/api/posts").permitAll()
             .requestMatchers("/api/admin/**").hasRole("ADMIN")
             .anyRequest().authenticated()
 
             )
-            .addFilterBefore(activeUserFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(new ActiveUserFilter(userRepository), UsernamePasswordAuthenticationFilter.class)
+            .exceptionHandling(errors -> errors
+                .authenticationEntryPoint((request, response, exception) -> {
+                    response.setStatus(HttpStatus.UNAUTHORIZED.value());
+                    response.setContentType("application/json");
+                    response.getWriter().write("{\"status\":\"unauthorized\"}");
+                })
+                .accessDeniedHandler((request, response, exception) -> {
+                    response.setStatus(HttpStatus.FORBIDDEN.value());
+                    response.setContentType("application/json");
+                    response.getWriter().write("{\"status\":\"forbidden\"}");
+                }))
             .formLogin(form -> form.disable())
             .httpBasic(basic -> basic.disable());
 

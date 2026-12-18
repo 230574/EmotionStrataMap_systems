@@ -10,10 +10,17 @@ import java.util.List;
 import java.util.Map;
 import java.security.Principal;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @RestController
 @RequestMapping("/api")
 public class PostController {
+
+    private static final Logger AUDIT_LOG = LoggerFactory.getLogger("AUDIT");
 
     private final PostService postService;
 
@@ -22,7 +29,18 @@ public class PostController {
     }
 
     @GetMapping("/posts")
-    public Map<String, Object> listPosts() {
+    public Map<String, Object> listPosts(@RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size) {
+        if (page != null || size != null) {
+            int safePage = Math.max(0, page == null ? 0 : page);
+            int safeSize = Math.max(1, Math.min(size == null ? 50 : size, 100));
+            Page<Post> result = postService.findVisiblePage(safePage, safeSize);
+            Map<String, Object> response = postListResponse(result.getContent());
+            response.put("page", result.getNumber());
+            response.put("size", result.getSize());
+            response.put("hasMore", result.hasNext());
+            return response;
+        }
         return postListResponse(postService.findAllVisible());
     }
 
@@ -63,6 +81,10 @@ public class PostController {
     public ResponseEntity<Map<String, Object>> createPost(@RequestBody Map<String, Object> payload,
             Principal principal) {
         try {
+            if (!"20m".equals(String.valueOf(payload.get("mapScale")))) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "status", "error", "message", "Posts can only be created at the 20m map scale"));
+            }
             String username = principal.getName();
             String emotionName = String.valueOf(payload.getOrDefault("emotion", "happy"));
             double latitude = Double.parseDouble(String.valueOf(payload.getOrDefault("lat", 0.0)));
@@ -141,6 +163,7 @@ public class PostController {
     public ResponseEntity<Map<String, Object>> adminDeletePost(@PathVariable Long postId) {
         try {
             postService.deletePost(postId);
+            AUDIT_LOG.info("action=ADMIN_POST_DELETE postId={}", postId);
             return ResponseEntity.ok(Map.of("status", "ok", "message", "post deleted", "postId", postId));
         } catch (Exception ex) {
             return ResponseEntity.badRequest().body(Map.of("status", "error", "message", ex.getMessage()));

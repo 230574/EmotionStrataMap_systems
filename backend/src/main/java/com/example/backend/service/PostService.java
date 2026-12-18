@@ -12,6 +12,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 @Service
 public class PostService {
@@ -127,6 +130,11 @@ public class PostService {
 
     public List<Post> findAllVisible() {
         return postRepository.findByDeletedFalseOrderByCreatedAtDesc();
+    }
+
+    public Page<Post> findVisiblePage(int page, int size) {
+        return postRepository.findByDeletedFalse(PageRequest.of(page, size,
+                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id"))));
     }
 
     public List<Post> findVisibleByUsername(String username) {

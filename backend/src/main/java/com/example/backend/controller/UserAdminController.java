@@ -6,10 +6,14 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 @RestController
 @RequestMapping("/api/admin")
 public class UserAdminController {
+
+    private static final Logger AUDIT_LOG = LoggerFactory.getLogger("AUDIT");
 
     private final UserAdminService userAdminService;
 
@@ -38,6 +42,7 @@ public class UserAdminController {
         try {
             boolean suspended = Boolean.parseBoolean(String.valueOf(payload.get("suspended")));
             userAdminService.setSuspended(userId, suspended);
+            AUDIT_LOG.info("action=ADMIN_USER_STATUS userId={} suspended={}", userId, suspended);
             return ResponseEntity.ok(Map.of("status", "ok", "suspended", suspended));
         } catch (Exception ex) {
             return ResponseEntity.badRequest().body(Map.of("status", "error", "message", ex.getMessage()));
@@ -48,6 +53,7 @@ public class UserAdminController {
     public ResponseEntity<Map<String, Object>> deactivateUser(@PathVariable Long userId) {
         try {
             userAdminService.deactivateUser(userId);
+            AUDIT_LOG.info("action=ADMIN_USER_DEACTIVATE userId={}", userId);
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("status", "ok");
             response.put("message", "user deactivated");

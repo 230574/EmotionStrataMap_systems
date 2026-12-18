@@ -2314,6 +2314,11 @@ function MapPanel({ onLogout, user }) {
   const handleSubmitPost = async () => {
     if (isSubmittingPost) return;
     setPostFeedback('');
+    if (scaleIndexRef.current !== scaleSteps.length - 1) {
+      setPostFeedback('感情の投稿は地図を20mまで拡大してから行えます。');
+      setPostFeedbackType('error');
+      return;
+    }
     const typedPlaceName = postPlaceName.trim();
     const targetPlaceName = (typedPlaceName || selectedPlace?.name || '').trim();
 
@@ -2353,10 +2358,10 @@ function MapPanel({ onLogout, user }) {
         resolvedPlaceName = geocoded.placeName || typedPlaceName;
 
         if (mapRef.current) {
-          const targetZoom = Math.max(mapRef.current.getZoom(), scaleSteps[2].zoom);
-          if (scaleIndexRef.current < 2) {
-            setScaleIndex(2);
-            scaleIndexRef.current = 2;
+          const targetZoom = scaleSteps[scaleSteps.length - 1].zoom;
+          if (scaleIndexRef.current !== scaleSteps.length - 1) {
+            setScaleIndex(scaleSteps.length - 1);
+            scaleIndexRef.current = scaleSteps.length - 1;
           }
           mapRef.current.flyTo({
             center: coordinates,
@@ -2409,6 +2414,7 @@ function MapPanel({ onLogout, user }) {
         },
         body: JSON.stringify({
           emotion: selectedEmotionData.value,
+          mapScale: scaleSteps[scaleIndexRef.current]?.label,
           lat: coordinates[1],
           lng: coordinates[0],
           comment: commentText,

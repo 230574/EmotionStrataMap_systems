@@ -17,9 +17,7 @@ public class UserAdminService {
     }
 
     public List<User> findAll() {
-        return userRepository.findAll().stream()
-                .filter(user -> !"ADMIN".equalsIgnoreCase(user.getRole()))
-                .toList();
+        return userRepository.findAll();
     }
 
     @Transactional
