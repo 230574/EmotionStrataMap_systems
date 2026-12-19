@@ -6,6 +6,7 @@ import com.example.backend.entity.User;
 import com.example.backend.repository.EmotionRepository;
 import com.example.backend.repository.PostRepository;
 import com.example.backend.repository.UserRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -132,6 +133,10 @@ public class PostService {
 
     public List<Post> findAllVisible() {
         return postRepository.findByDeletedFalseOrderByCreatedAtDesc();
+    }
+
+    public List<Post> findVisibleInBounds(double west, double east, double south, double north, int limit) {
+        return postRepository.findVisibleInBounds(west, east, south, north, PageRequest.of(0, limit));
     }
 
     public List<Post> findVisibleByUsername(String username) {

@@ -20,6 +20,11 @@ public class AuthService {
 
     @Transactional
     public User register(String username, String rawPassword) {
+        return register(username, username, rawPassword);
+    }
+
+    @Transactional
+    public User register(String username, String nickname, String rawPassword) {
         if (username == null || username.isBlank()) {
             throw new IllegalArgumentException("username is required");
         }
@@ -32,6 +37,7 @@ public class AuthService {
 
         User user = new User();
         user.setUsername(username);
+        user.setNickname(nickname == null || nickname.isBlank() ? username : nickname.trim());
         user.setPasswordHash(passwordEncoder.encode(rawPassword));
         user.setRole("USER");
         user.setDeleted(false);

@@ -31,6 +31,7 @@ public class SecurityConfig {
                 "/api/representative-places"
             ).permitAll()
             .requestMatchers(HttpMethod.GET, "/api/posts").permitAll()
+            .requestMatchers(HttpMethod.GET, "/api/posts/viewport").permitAll()
             .anyRequest().authenticated()
 
             )

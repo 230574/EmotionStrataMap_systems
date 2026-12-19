@@ -1,14 +1,39 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import AreaAnalysisView from './map/components/AreaAnalysisView';
-import MyPostsView from './map/components/MyPostsView';
 import MyPostEditView from './map/components/MyPostEditView';
+import MyPostsView from './map/components/MyPostsView';
+import PostPinSheet from './map/components/PostPinSheet';
 import SearchTabView from './map/components/SearchTabView';
 import {
-  buildLandmarkRepresentativePoints,
-  getLandmarkCandidateLayerIds,
+    buildLandmarkRepresentativePoints,
+    getLandmarkCandidateLayerIds,
 } from './map/utils/landmarkHelpers';
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || '';
+const FALLBACK_PLACE_PHOTO_URL = 'https://images.unsplash.com/photo-1493246507139-91e8fad9978e?auto=format&fit=crop&w=900&q=80';
+
+function getStaticImageZoom(radiusMeters) {
+  if (!Number.isFinite(radiusMeters) || radiusMeters <= 0) return 15;
+  if (radiusMeters >= 4000) return 12.5;
+  if (radiusMeters >= 800) return 14.5;
+  if (radiusMeters >= 80) return 16.2;
+  return 17.5;
+}
+
+function buildPlacePhotoUrl(coords, radiusMeters) {
+  if (!MAPBOX_TOKEN || !Array.isArray(coords) || coords.length < 2) {
+    return FALLBACK_PLACE_PHOTO_URL;
+  }
+  const lng = Number(coords[0]);
+  const lat = Number(coords[1]);
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+    return FALLBACK_PLACE_PHOTO_URL;
+  }
+  const lngText = lng.toFixed(6);
+  const latText = lat.toFixed(6);
+  const zoom = getStaticImageZoom(radiusMeters);
+  return `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/static/pin-s+2563eb(${lngText},${latText})/${lngText},${latText},${zoom},0/640x360@2x?access_token=${encodeURIComponent(MAPBOX_TOKEN)}`;
+}
 
 const initialCenter = [139.6917, 35.6895];
 const timelineTimePeriods = ['\u5168\u6642\u9593\u5e2f', '\u671d', '\u663c', '\u5915\u65b9', '\u591c'];
@@ -74,6 +99,41 @@ const emotionPinAssetMap = {
   other_plusN: '/images/emotions/other_plusN.png',
   default: '/images/emotions/other_plusN.png',
 };
+const POST_EMOTION_META = [
+  { key: 'happy', label: '楽しい', emoji: '😄', color: '#facc15', icon: emotionPinAssetMap['楽しい'] },
+  { key: 'joy', label: '喜び', emoji: '😊', color: '#22c55e', icon: emotionPinAssetMap['喜び'] },
+  { key: 'worry', label: '不安・心配', emoji: '😟', color: '#a855f7', icon: emotionPinAssetMap['不安・心配'] },
+  { key: 'fear', label: '怖い・恐怖', emoji: '😱', color: '#ef4444', icon: emotionPinAssetMap['怖い・恐怖'] },
+  { key: 'sad', label: '悲しい・寂しい', emoji: '😭', color: '#3b82f6', icon: emotionPinAssetMap['悲しい・寂しい'] },
+];
+const POST_EMOTION_META_BY_KEY = Object.fromEntries(POST_EMOTION_META.map((emotion) => [emotion.key, emotion]));
+
+function toViewportPost(post) {
+  const emotion = String(post.emotion || 'happy');
+  const emotionMeta = POST_EMOTION_META_BY_KEY[emotion] || POST_EMOTION_META[0];
+  const longitude = Number(post.longitude ?? post.lng);
+  const latitude = Number(post.latitude ?? post.lat);
+  const createdAt = post.created_at || post.createdAt || '';
+  const locationName = post.location_name || post.locationName || '場所未設定';
+
+  return {
+    id: String(post.id),
+    emotion,
+    emotionId: post.emotion_id ?? post.emotionId,
+    emotionLabel: emotionMeta.label,
+    nickname: post.nickname || post.username || 'ユーザー',
+    comment: post.comment || '',
+    locationName,
+    createdAt,
+    municipality: post.municipality || '',
+    prefecture: post.prefecture || '',
+    timePeriod: post.time_period || post.timePeriod || '全時間帯',
+    coords: [longitude, latitude],
+    radiusMeters: 20,
+    color: emotionMeta.color,
+    comments: [{ emotion: emotionMeta.label, time: createdAt, text: post.comment || '' }],
+  };
+}
 
 const toJstLabel = (isoText) => {
   if (!isoText) {
@@ -445,7 +505,7 @@ function clusterNearbyEmotionPoints(points, radiusMeters) {
 const scaleSteps = [
   { label: '5km', radius: 5000, zoom: 10.5 },
   { label: '1.5km', radius: 1500, zoom: 12.5 },
-  { label: '100m', radius: 70, zoom: 15.5 },
+  { label: '100m', radius: 100, zoom: 15.5 },
   { label: '20m', radius: 20, zoom: 17.5 },
 ];
 
@@ -454,11 +514,8 @@ function getRadiusForScaleIndex(index) {
   return scaleSteps[safeIndex].radius;
 }
 
-function getDisplayRadiusMeters(point, scaleIndex, fallbackRadiusMeters) {
-  if (scaleIndex >= 1 && point?.sourceType === 'map-label') {
-    return point?.radiusMeters || fallbackRadiusMeters;
-  }
-
+function getDisplayRadiusMeters(fallbackRadiusMeters) {
+  // Every displayed circle follows the selected scale, including representative labels.
   return fallbackRadiusMeters;
 }
 
@@ -466,13 +523,6 @@ function metersToPixelsAtZoom(meters, latitude, zoom) {
   const earthCircumferenceMeters = 40075016.686;
   const metersPerPixel = (earthCircumferenceMeters * Math.cos((latitude * Math.PI) / 180)) / (256 * Math.pow(2, zoom));
   return Math.max(6, meters / metersPerPixel);
-}
-
-function getRadiusForZoom(zoom) {
-  if (zoom >= 17.0) return 20;
-  if (zoom >= 15.0) return 70;
-  if (zoom >= 12.0) return 1000;
-  return 5000;
 }
 
 function normalizeGeocodeText(value = '') {
@@ -828,6 +878,7 @@ function MapPanel({ onLogout, user }) {
   const scaleIndexRef = useRef(0);
   const searchInputRef = useRef(null);
   const wheelThrottleRef = useRef(0);
+  const viewportRequestIdRef = useRef(0);
   const [scaleIndex, setScaleIndex] = useState(0);
   const [searchText, setSearchText] = useState('');
   const [searchSuggestions, setSearchSuggestions] = useState([]);
@@ -855,6 +906,8 @@ function MapPanel({ onLogout, user }) {
   const [hidePlaceInputForSelection, setHidePlaceInputForSelection] = useState(false);
   const [representativePoints, setRepresentativePoints] = useState([]);
   const [postedEmotionPoints, setPostedEmotionPoints] = useState([]);
+  const [isViewportTruncated, setIsViewportTruncated] = useState(false);
+  const [postPinSheet, setPostPinSheet] = useState(null);
   const [myPosts, setMyPosts] = useState([]);
   const [myPostsLoading, setMyPostsLoading] = useState(true);
   const [myPostsError, setMyPostsError] = useState('');
@@ -871,6 +924,65 @@ function MapPanel({ onLogout, user }) {
   const [searchError, setSearchError] = useState('');
   const [analysisRankingRows, setAnalysisRankingRows] = useState([{ area: '読み込み中', share: 0, count: 0 }]);
   const mapPlaceSelectionModeRef = useRef(false);
+
+  async function loadVisibleViewportPosts(map) {
+    if (!map || !map.getBounds || !map.isStyleLoaded?.()) return;
+    const bounds = map.getBounds();
+    const requestId = ++viewportRequestIdRef.current;
+    const params = new URLSearchParams({
+      west: String(bounds.getWest()),
+      south: String(bounds.getSouth()),
+      east: String(bounds.getEast()),
+      north: String(bounds.getNorth()),
+    });
+
+    try {
+      const response = await fetch(`/api/posts/viewport?${params.toString()}`);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data?.status !== 'ok') {
+        throw new Error(data?.message || '表示範囲の投稿を取得できませんでした');
+      }
+      if (requestId !== viewportRequestIdRef.current) return;
+
+      const posts = (Array.isArray(data.posts) ? data.posts : [])
+        .map(toViewportPost)
+        .filter((post) => Number.isFinite(post.coords[0]) && Number.isFinite(post.coords[1]));
+      setPostedEmotionPoints(posts);
+      setIsViewportTruncated(Boolean(data.truncated));
+    } catch (error) {
+      if (requestId !== viewportRequestIdRef.current) return;
+      console.warn('Failed to load visible map posts:', error);
+    }
+  }
+
+  async function loadAllMapPosts() {
+    const requestId = ++viewportRequestIdRef.current;
+    try {
+      const response = await fetch('/api/posts');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.message || '投稿を取得できませんでした');
+      if (requestId !== viewportRequestIdRef.current) return;
+      const posts = (Array.isArray(data.posts) ? data.posts : [])
+        .map(toViewportPost)
+        .filter((post) => Number.isFinite(post.coords[0]) && Number.isFinite(post.coords[1]));
+      setPostedEmotionPoints(posts);
+      setIsViewportTruncated(false);
+    } catch (error) {
+      if (requestId === viewportRequestIdRef.current) {
+        console.warn('Failed to load all map posts:', error);
+      }
+    }
+  }
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded?.()) return;
+    if (scaleIndex === 3) {
+      loadVisibleViewportPosts(map);
+    } else {
+      loadAllMapPosts();
+    }
+  }, [scaleIndex]);
 
   const latestObservedMonthKey = useMemo(() => {
     const observedMonthKeys = postedEmotionPoints
@@ -1129,73 +1241,7 @@ function MapPanel({ onLogout, user }) {
       }
     }
 
-    async function loadSavedPosts() {
-      try {
-        const response = await fetch('/api/posts');
-        if (!response.ok) {
-          return;
-        }
-
-        const data = await response.json();
-        if (isCancelled) {
-          return;
-        }
-
-        const sourcePosts = Array.isArray(data?.posts) ? data.posts : [];
-        const mapped = sourcePosts.map((post, index) => {
-          const label = emotionLabelByValue[post.emotion] || post.emotion || '楽しい';
-          const option = emotionOptionByLabel[label];
-          const timestamp = toJstLabel(post.createdAt);
-          const locationName = post.locationName || '場所未設定';
-          const normalizedArea = normalizeMunicipalityLabel(locationName);
-
-          return {
-            id: post.id || `api-post-${index}`,
-            name: locationName,
-            municipality: post.municipality || (/(区|市|町|村)$/.test(normalizedArea) ? normalizedArea : ''),
-            prefecture: post.prefecture || extractPrefectureName(locationName),
-            emotion: label,
-            createdAt: post.createdAt,
-            timePeriod: post.timePeriod || '全時間帯',
-            color: option?.color || resolveEmotionColor(label),
-            coords: [Number(post.lng), Number(post.lat)],
-            radiusMeters: 1000,
-            comments: [
-              {
-                emotion: label,
-                time: timestamp,
-                text: post.comment || `${label}な気分でした。`,
-              },
-            ],
-          };
-        }).filter((post) => Number.isFinite(post.coords[0]) && Number.isFinite(post.coords[1]));
-
-        setPostedEmotionPoints(mapped);
-        const unresolvedAreaPoints = mapped.filter((post) => !post.municipality || !post.prefecture);
-        await Promise.all(unresolvedAreaPoints.map(async (post) => {
-          try {
-            const resolved = await resolveLocationNameForPost(post.coords[0], post.coords[1], post.name);
-            if ((!resolved.municipality && !resolved.prefecture) || isCancelled) return;
-            setPostedEmotionPoints((current) => current.map((point) =>
-              String(point.id) === String(post.id)
-                ? {
-                    ...point,
-                    municipality: point.municipality || resolved.municipality,
-                    prefecture: point.prefecture || resolved.prefecture,
-                  }
-                : point
-            ));
-          } catch (error) {
-            console.warn(`Could not determine the area for post ${post.id}:`, error);
-          }
-        }));
-      } catch (error) {
-        console.warn('Failed to load posts from backend:', error);
-      }
-    }
-
     loadMunicipalityCenters();
-    loadSavedPosts();
 
     return () => {
       isCancelled = true;
@@ -1321,7 +1367,7 @@ function MapPanel({ onLogout, user }) {
       name: placeName,
       coords,
       postCount: nearbyPosts.length,
-      photo: 'https://images.unsplash.com/photo-1493246507139-91e8fad9978e?auto=format&fit=crop&w=900&q=80',
+      photo: buildPlacePhotoUrl(coords, radiusMeters),
       emotions,
       comments,
     };
@@ -1390,6 +1436,181 @@ function MapPanel({ onLogout, user }) {
         map.off('mouseleave', 'representative-emotion-layer', representativeCircleMouseLeaveHandler);
         representativeCircleClickHandler = null;
       }
+      const isTwentyMeterScale = scaleIndexRef.current === 3;
+      const legacyLayerIds = ['posted-emotion-layer', 'representative-emotion-layer'];
+      legacyLayerIds.forEach((layerId) => {
+        if (map.getLayer(layerId)) {
+          map.setLayoutProperty(layerId, 'visibility', isTwentyMeterScale ? 'none' : 'visible');
+        }
+      });
+      if (map.__emotion20mPinMarkers) {
+        map.__emotion20mPinMarkers.forEach((marker) => marker.remove());
+        delete map.__emotion20mPinMarkers;
+      }
+      if (map.__emotion20mCleanup) {
+        map.__emotion20mCleanup();
+        delete map.__emotion20mCleanup;
+      }
+
+      if (isTwentyMeterScale) {
+        const clusterSourceId = 'post-pin-cluster-source';
+        const toSheetPost = (properties = {}) => ({
+          id: properties.id,
+          emotion: properties.emotion,
+          nickname: properties.nickname,
+          comment: properties.comment,
+          locationName: properties.location_name,
+          createdAt: properties.created_at,
+        });
+        const emotionPropertyKeys = POST_EMOTION_META.map((emotion) => `emotion_${emotion.key}`);
+        const clusterProperties = Object.fromEntries(POST_EMOTION_META.map((emotion) => [
+          `emotion_${emotion.key}`,
+          ['+', ['case', ['==', ['get', 'emotion'], emotion.key], 1, 0]],
+        ]));
+        const geoJson = {
+          type: 'FeatureCollection',
+          features: postedEmotionPoints.map((post) => ({
+            type: 'Feature',
+            id: post.id,
+            geometry: { type: 'Point', coordinates: post.coords },
+            properties: {
+              id: post.id,
+              emotion: post.emotion,
+              emotion_id: post.emotionId,
+              nickname: post.nickname,
+              comment: post.comment,
+              location_name: post.locationName,
+              created_at: post.createdAt,
+            },
+          })),
+        };
+
+        let source = map.getSource(clusterSourceId);
+        if (!source) {
+          map.addSource(clusterSourceId, {
+            type: 'geojson',
+            data: geoJson,
+            cluster: true,
+            clusterRadius: 40,
+            clusterMaxZoom: 19,
+            clusterProperties,
+          });
+          source = map.getSource(clusterSourceId);
+        } else {
+          source.setData(geoJson);
+        }
+
+        const drawClusterMarkers = () => {
+          if (!map.isStyleLoaded?.() || !map.getSource(clusterSourceId)) return;
+          map.__emotion20mPinMarkers?.forEach((marker) => marker.remove());
+          const features = map.querySourceFeatures(clusterSourceId);
+          const bounds = map.getBounds();
+          const uniqueFeatures = new Map();
+          features.forEach((feature) => {
+            const coordinates = feature.geometry?.coordinates;
+            if (!coordinates || !bounds.contains(coordinates)) return;
+            const key = feature.properties?.cluster
+              ? `cluster-${feature.properties.cluster_id}`
+              : `post-${feature.properties?.id}`;
+            if (!uniqueFeatures.has(key)) uniqueFeatures.set(key, feature);
+          });
+
+          const markers = [...uniqueFeatures.values()].map((feature) => {
+            const coordinates = feature.geometry.coordinates;
+            const properties = feature.properties || {};
+            const isCluster = Boolean(properties.cluster);
+            const markerElement = document.createElement('button');
+            markerElement.type = 'button';
+            markerElement.className = isCluster ? 'post-pin-cluster-marker' : 'post-pin-single-marker';
+            markerElement.setAttribute('aria-label', isCluster
+              ? `${Number(properties.point_count) || 0}件の投稿を表示`
+              : `${POST_EMOTION_META_BY_KEY[properties.emotion]?.label || '感情'}の投稿詳細を表示`);
+
+            if (isCluster) {
+              const total = Number(properties.point_count) || 0;
+              const segments = POST_EMOTION_META.map((emotion) => {
+                const count = Number(properties[`emotion_${emotion.key}`]) || 0;
+                return { ...emotion, count, share: total ? count / total : 0 };
+              }).filter((emotion) => emotion.count > 0);
+              let cursor = 0;
+              const gradient = segments.map((segment) => {
+                const start = cursor;
+                cursor += segment.share * 100;
+                return `${segment.color} ${start}% ${cursor}%`;
+              }).join(', ');
+              markerElement.style.setProperty('--cluster-ring', `conic-gradient(${gradient || '#cbd5e1 0% 100%'})`);
+              const core = document.createElement('span');
+              core.className = 'post-pin-cluster-core';
+              core.textContent = String(total);
+              markerElement.appendChild(core);
+              markerElement.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setSelectedPlace(null);
+                const clusterId = Number(properties.cluster_id);
+                const countByEmotion = Object.fromEntries(emotionPropertyKeys.map((key) => [
+                  key.replace('emotion_', ''), Number(properties[key]) || 0,
+                ]));
+                source.getClusterLeaves(clusterId, Math.min(total, 20), 0, (error, leaves) => {
+                  if (error) {
+                    console.warn('Could not load cluster posts:', error);
+                    return;
+                  }
+                  setPostPinSheet({
+                    key: `cluster-${clusterId}`,
+                    isCluster: true,
+                    total,
+                    posts: (leaves || []).map((leaf) => toSheetPost(leaf.properties)),
+                    emotionCounts: countByEmotion,
+                    clusterId,
+                  });
+                });
+              });
+            } else {
+              const emotionMeta = POST_EMOTION_META_BY_KEY[properties.emotion] || POST_EMOTION_META[0];
+              const icon = document.createElement('img');
+              icon.src = emotionMeta.icon;
+              icon.alt = emotionMeta.label;
+              markerElement.appendChild(icon);
+              markerElement.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                setSelectedPlace(null);
+                setPostPinSheet({
+                  key: `post-${properties.id}`,
+                  isCluster: false,
+                  total: 1,
+                  posts: [toSheetPost(properties)],
+                  emotionCounts: { [properties.emotion]: 1 },
+                });
+              });
+            }
+            return new window.mapboxgl.Marker({ element: markerElement, anchor: 'center' })
+              .setLngLat(coordinates)
+              .addTo(map);
+          });
+          map.__emotion20mPinMarkers = markers;
+        };
+
+        const drawOnFirstIdle = () => {
+          map.off('idle', drawOnFirstIdle);
+          drawClusterMarkers();
+        };
+        map.on('idle', drawOnFirstIdle);
+        map.on('moveend', drawClusterMarkers);
+        map.on('zoomend', drawClusterMarkers);
+        map.__emotion20mCleanup = () => {
+          map.off('idle', drawOnFirstIdle);
+          map.off('moveend', drawClusterMarkers);
+          map.off('zoomend', drawClusterMarkers);
+        };
+        return;
+      }
+
+      if (map.__emotion20mCleanup) {
+        map.__emotion20mCleanup();
+        delete map.__emotion20mCleanup;
+      }
       const isFiveKmScale = scaleIndexRef.current === 0;
       const shouldClusterAtOneKm = scaleIndexRef.current === 1;
       const shouldClusterAtCloseZoom = scaleIndexRef.current >= 2;
@@ -1401,13 +1622,13 @@ function MapPanel({ onLogout, user }) {
         ? anchorPoints
         : timelineVisiblePosts.filter((post) => !activeRepresentativePoints.some((representativePoint) => (
             haversineDistanceMeters(representativePoint.coords, post.coords)
-              <= getDisplayRadiusMeters(representativePoint, scaleIndexRef.current, targetRadiusMeters)
+              <= getDisplayRadiusMeters(targetRadiusMeters)
           )));
 
       const representativeCircleGeoJson = {
         type: 'FeatureCollection',
         features: activeRepresentativePoints.map((point) => {
-        const pointRadiusMeters = getDisplayRadiusMeters(point, scaleIndexRef.current, targetRadiusMeters);
+        const pointRadiusMeters = getDisplayRadiusMeters(targetRadiusMeters);
         const stats = getRepresentativeEmotionStats(point, timelineVisiblePosts, pointRadiusMeters);
         const emotion = stats?.emotion || (point.emotion === 'other_plusN' ? '楽しい' : point.emotion || '楽しい');
         const radiusPixels = metersToPixelsAtZoom(
@@ -1502,7 +1723,7 @@ function MapPanel({ onLogout, user }) {
       const circleGeoJson = {
         type: 'FeatureCollection',
         features: aggregatedVisiblePoints.filter((point) => !point.isRepresentative).map((point) => {
-          const pointRadiusMeters = getDisplayRadiusMeters(point, scaleIndexRef.current, targetRadiusMeters);
+          const pointRadiusMeters = getDisplayRadiusMeters(targetRadiusMeters);
           const sourcePoints = isFiveKmScale
             ? timelineVisiblePosts
             : (shouldClusterAtOneKm || shouldClusterAtCloseZoom) && point.clusterPoints && point.clusterPoints.length > 1
@@ -1613,14 +1834,14 @@ function MapPanel({ onLogout, user }) {
       const postMarkerPoints = (shouldClusterAtOneKm || shouldClusterAtCloseZoom ? aggregatedVisiblePoints : visiblePoints)
         .filter((point) => !activeRepresentativePoints.some((representativePoint) => (
           haversineDistanceMeters(representativePoint.coords, point.coords)
-            <= getDisplayRadiusMeters(representativePoint, scaleIndexRef.current, targetRadiusMeters)
+            <= getDisplayRadiusMeters(targetRadiusMeters)
         )));
       const markerPoints = isFiveKmScale
         ? fiveKmDisplayPoints
         : [
             ...postMarkerPoints,
             ...activeRepresentativePoints.map((point) => {
-              const pointRadiusMeters = getDisplayRadiusMeters(point, scaleIndexRef.current, targetRadiusMeters);
+              const pointRadiusMeters = getDisplayRadiusMeters(targetRadiusMeters);
               const clusterPoints = timelineVisiblePosts.filter((post) => (
                 haversineDistanceMeters(point.coords, post.coords) <= pointRadiusMeters
               ));
@@ -1641,7 +1862,7 @@ function MapPanel({ onLogout, user }) {
         pin.style.transition = 'opacity 350ms ease';
 
         const clusterPoints = point.clusterPoints || [point];
-        const markerRadiusMeters = getDisplayRadiusMeters(point, scaleIndexRef.current, targetRadiusMeters);
+        const markerRadiusMeters = getDisplayRadiusMeters(targetRadiusMeters);
         const clusterEmotionGroups = [...new Set(clusterPoints.map((item) => normalizeEmotionToGroup(item.emotion || '楽しい')))].filter(Boolean);
         const isPostCluster = clusterPoints.length > 1;
         const representativeEmotion = point.isRepresentative
@@ -1770,13 +1991,21 @@ function MapPanel({ onLogout, user }) {
         window.setTimeout(() => outgoingMarkers.forEach((marker) => marker.remove()), 350);
         delete map.__emotionPinMarkers;
       }
+      if (map.__emotion20mPinMarkers) {
+        map.__emotion20mPinMarkers.forEach((marker) => marker.remove());
+        delete map.__emotion20mPinMarkers;
+      }
+      if (map.__emotion20mCleanup) {
+        map.__emotion20mCleanup();
+        delete map.__emotion20mCleanup;
+      }
       if (representativeCircleClickHandler && map.getLayer('representative-emotion-layer')) {
         map.off('click', 'representative-emotion-layer', representativeCircleClickHandler);
         map.off('mouseenter', 'representative-emotion-layer', representativeCircleMouseEnterHandler);
         map.off('mouseleave', 'representative-emotion-layer', representativeCircleMouseLeaveHandler);
       }
     };
-  }, [timelineVisiblePosts, representativePoints]);
+  }, [timelineVisiblePosts, representativePoints, postedEmotionPoints, scaleIndex]);
 
   useEffect(() => {
     let isMounted = true;
@@ -1830,10 +2059,9 @@ function MapPanel({ onLogout, user }) {
         map.doubleClickZoom.disable();
         mapRef.current = map;
         map.addControl(
-          new window.mapboxgl.ScaleControl({ maxWidth: 120, unit: 'metric' }),
+          new window.mapboxgl.ScaleControl({ maxWidth: 80, unit: 'metric' }),
           'bottom-left'
         );
-
         requestAnimationFrame(() => {
           map.resize();
         });
@@ -1841,6 +2069,8 @@ function MapPanel({ onLogout, user }) {
         map.on('load', () => {
           map.resize();
           updateDynamicRepresentativePoints(map);
+          if (scaleIndexRef.current === 3) loadVisibleViewportPosts(map);
+          else loadAllMapPosts();
         });
 
         map.on('style.load', () => {
@@ -1856,6 +2086,7 @@ function MapPanel({ onLogout, user }) {
         map.on('moveend', () => {
           if (map.isStyleLoaded && map.isStyleLoaded()) {
             updateDynamicRepresentativePoints(map);
+            if (scaleIndexRef.current === 3) loadVisibleViewportPosts(map);
           }
         });
 
@@ -2384,6 +2615,7 @@ function MapPanel({ onLogout, user }) {
         ...base,
         coords: finalCoordinates,
         name: placeNameForCard,
+        photo: nextPlaceData.photo,
         emotions: updatedEmotions,
         postCount: (base.postCount || 0) + 1,
         comments: [{ emotion: selectedEmotionData.label, time: timestamp, text: commentText }, ...base.comments].slice(0, 8),
@@ -2800,7 +3032,16 @@ function MapPanel({ onLogout, user }) {
               </div>
 
               <div className="info-image-wrap">
-                <img src={selectedPlace.photo} alt={selectedPlace.name} className="info-image" />
+                <img
+                  src={selectedPlace.photo}
+                  alt={selectedPlace.name}
+                  className="info-image"
+                  onError={(event) => {
+                    if (event.currentTarget.dataset.fallbackApplied) return;
+                    event.currentTarget.dataset.fallbackApplied = 'true';
+                    event.currentTarget.src = FALLBACK_PLACE_PHOTO_URL;
+                  }}
+                />
               </div>
 
               <div className="info-section-title">この地域の感情</div>
@@ -2849,6 +3090,22 @@ function MapPanel({ onLogout, user }) {
           )}
 
           <div className="map-controls-stack">
+            <section className="scale-control" aria-label="代表円の半径">
+              <span className="scale-control-title">代表円の半径</span>
+              <div className="scale-options" role="group" aria-label="縮尺サイズ">
+                {scaleSteps.map((step, index) => (
+                  <button
+                    key={step.label}
+                    type="button"
+                    className={`scale-option ${scaleIndex === index ? 'active' : ''}`}
+                    aria-pressed={scaleIndex === index}
+                    onClick={() => changeScale(index)}
+                  >
+                    {step.label}
+                  </button>
+                ))}
+              </div>
+            </section>
             <div className="zoom-controls" aria-label="Map controls">
             <button
               type="button"
@@ -2997,6 +3254,40 @@ function MapPanel({ onLogout, user }) {
             )}
           </section>
         </>
+      )}
+      {activeTab === 'map' && isViewportTruncated && (
+        <div className="viewport-post-limit-notice" role="status">
+          表示範囲の投稿が500件を超えたため、新しい投稿500件のみ表示しています。
+        </div>
+      )}
+      {postPinSheet && (
+        <PostPinSheet
+          key={postPinSheet.key}
+          sheet={postPinSheet}
+          onClose={() => setPostPinSheet(null)}
+          onLoadMore={(offset, limit) => new Promise((resolve) => {
+            const source = mapRef.current?.getSource('post-pin-cluster-source');
+            if (!source || postPinSheet.clusterId == null) {
+              resolve([]);
+              return;
+            }
+            source.getClusterLeaves(postPinSheet.clusterId, limit, offset, (error, leaves) => {
+              if (error) {
+                console.warn('Could not load more cluster posts:', error);
+                resolve([]);
+                return;
+              }
+              resolve((leaves || []).map((leaf) => ({
+                id: leaf.properties?.id,
+                emotion: leaf.properties?.emotion,
+                nickname: leaf.properties?.nickname,
+                comment: leaf.properties?.comment,
+                locationName: leaf.properties?.location_name,
+                createdAt: leaf.properties?.created_at,
+              })));
+            });
+          })}
+        />
       )}
     </div>
   );

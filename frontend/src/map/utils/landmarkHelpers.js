@@ -123,7 +123,7 @@ const TRANSIT_MAKIS = new Set(['rail', 'rail-metro', 'rail-light', 'airport', 'f
 
 /**
  * Classifies whether a rendered Mapbox feature represents a famous building or landmark
- * suitable as a reference circle at 100m / 30m map scales.
+ * suitable as a reference circle at 100m / 20m map scales.
  */
 export function getLandmarkCandidateInfo(feature) {
   const props = feature?.properties || {};
@@ -243,10 +243,10 @@ export function getLandmarkCandidateLayerIds(styleLayers) {
 
 /**
  * Converts queried Mapbox features into deduplicated landmark representative points
- * with radius tuned for 100m (scaleIndex === 2) and 30m (scaleIndex >= 3).
+ * with radius tuned for 100m (scaleIndex === 2) and 20m (scaleIndex >= 3).
  */
 export function buildLandmarkRepresentativePoints(features, scaleIndex, maxCount = 60) {
-  const radiusMeters = scaleIndex >= 3 ? 30 : 100;
+  const radiusMeters = scaleIndex >= 3 ? 20 : 100;
 
   const candidates = (features || [])
     .map((feature) => {

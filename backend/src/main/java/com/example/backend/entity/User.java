@@ -17,11 +17,22 @@ public class User {
     @Column(nullable = false, length = 255)
     private String passwordHash;
 
+    @Column(length = 40)
+    private String nickname;
+
     @Column(nullable = false, length = 20)
     private String role = "USER";
 
     @Column(nullable = false)
     private boolean deleted = false;
+
+    public String getNickname() {
+        return nickname;
+    }
+
+    public void setNickname(String nickname) {
+        this.nickname = nickname;
+    }
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt = Instant.now();

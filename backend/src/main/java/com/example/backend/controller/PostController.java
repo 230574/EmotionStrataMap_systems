@@ -26,6 +26,32 @@ public class PostController {
         return postListResponse(postService.findAllVisible());
     }
 
+    @GetMapping("/posts/viewport")
+    public ResponseEntity<Map<String, Object>> listViewportPosts(
+            @RequestParam double west,
+            @RequestParam double south,
+            @RequestParam double east,
+            @RequestParam double north) {
+        if (!Double.isFinite(west) || !Double.isFinite(east) || !Double.isFinite(south) || !Double.isFinite(north)
+                || west < -180 || east > 180 || south < -90 || north > 90 || west > east || south > north) {
+            return ResponseEntity.badRequest().body(Map.of("status", "error", "message", "Invalid map bounds"));
+        }
+
+        List<Post> candidates = postService.findVisibleInBounds(west, east, south, north, 501);
+        boolean truncated = candidates.size() > 500;
+        List<Post> visiblePosts = truncated ? candidates.subList(0, 500) : candidates;
+        List<Map<String, Object>> posts = visiblePosts.stream()
+                .map(this::toViewportPostResponse)
+                .collect(Collectors.toList());
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("status", "ok");
+        response.put("count", posts.size());
+        response.put("truncated", truncated);
+        response.put("posts", posts);
+        return ResponseEntity.ok(response);
+    }
+
     @GetMapping("/my-posts")
     public Map<String, Object> listMyPosts(Principal principal) {
         return postListResponse(postService.findVisibleByUsername(principal.getName()));
@@ -56,6 +82,21 @@ public class PostController {
         item.put("prefecture", post.getPrefecture());
         item.put("timePeriod", post.getTimePeriod());
         item.put("createdAt", post.getCreatedAt().toString());
+        return item;
+    }
+
+    private Map<String, Object> toViewportPostResponse(Post post) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", post.getId());
+        item.put("latitude", post.getLatitude());
+        item.put("longitude", post.getLongitude());
+        item.put("emotion_id", post.getEmotion().getId());
+        item.put("emotion", post.getEmotion().getName());
+        item.put("comment", post.getComment());
+        item.put("location_name", post.getLocationName());
+        item.put("created_at", post.getCreatedAt().toString());
+        item.put("nickname", post.getUser().getNickname() == null || post.getUser().getNickname().isBlank()
+                ? post.getUser().getUsername() : post.getUser().getNickname());
         return item;
     }
 

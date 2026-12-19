@@ -29,8 +29,11 @@ public class AuthController {
         try {
             String username = String.valueOf(payload.get("username"));
             String password = String.valueOf(payload.get("password"));
+                String nickname = payload.get("displayName") == null
+                    ? username
+                    : String.valueOf(payload.get("displayName"));
 
-            var user = authService.register(username, password);
+                var user = authService.register(username, nickname, password);
 
             Map<String, Object> response = new LinkedHashMap<>();
             response.put("status", "ok");
@@ -38,6 +41,7 @@ public class AuthController {
             response.put("user", Map.of(
                     "id", user.getId(),
                     "username", user.getUsername(),
+                    "nickname", user.getNickname(),
                     "role", user.getRole()
             ));
             return ResponseEntity.ok(response);
@@ -73,6 +77,7 @@ public class AuthController {
             response.put("user", Map.of(
                     "id", user.getId(),
                     "username", user.getUsername(),
+                    "nickname", user.getNickname() == null ? user.getUsername() : user.getNickname(),
                     "role", user.getRole()
             ));
             return ResponseEntity.ok(response);

@@ -57,6 +57,19 @@ public class SearchPostService {
                 .collect(Collectors.toList());
     }
 
+    public List<Post> search(String keyword, String emotionName, String fromDate, String toDate,
+            Double west, Double south, Double east, Double north) {
+        List<Post> searched = search(keyword, emotionName, fromDate, toDate);
+        if (west == null || south == null || east == null || north == null) {
+            return searched;
+        }
+
+        return searched.stream()
+                .filter(post -> post.getLongitude() >= west && post.getLongitude() <= east
+                        && post.getLatitude() >= south && post.getLatitude() <= north)
+                .collect(Collectors.toList());
+    }
+
     private Set<String> parseEmotionNames(String emotionName) {
         if (emotionName == null || emotionName.isBlank()) {
             return Set.of();

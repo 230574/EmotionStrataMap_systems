@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.ResponseEntity;
 
 import java.util.Map;
+import java.security.Principal;
 import org.springframework.context.annotation.Import;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -60,7 +61,12 @@ class PostServiceTest {
                 "municipality", "Chiyoda",
                 "prefecture", "Tokyo",
                 "timePeriod", "夜"
-        ));
+        ), new Principal() {
+            @Override
+            public String getName() {
+                return "tester";
+            }
+        });
 
         assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
         @SuppressWarnings("unchecked")

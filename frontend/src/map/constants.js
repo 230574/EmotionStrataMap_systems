@@ -100,7 +100,7 @@ export const regionAnalysisCatalog = {
 export const scaleSteps = [
   { label: '5km', radius: 5000, zoom: 10.5 },
   { label: '1.5km', radius: 1500, zoom: 12.5 },
-  { label: '100m', radius: 70, zoom: 15.5 },
+  { label: '100m', radius: 100, zoom: 15.5 },
   { label: '20m', radius: 20, zoom: 17.5 },
 ];
 
